@@ -1,0 +1,148 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+
+import { DRILL_MAP } from '@/data/drills';
+import { TIERS } from '@/data/skillTree';
+import { computeStreaks, EMPTY_PROGRESS, localDate, sessionXp } from '@/lib/progress';
+import { uid } from '@/lib/random';
+import { KEYS, loadJSON, saveJSON } from '@/lib/storage';
+import type { CategoryId, EquipmentId, ProgressState, SessionLog, SessionPlan, SpaceId } from '@/lib/types';
+
+export interface SetupPrefs {
+  space: SpaceId;
+  equipment: EquipmentId[];
+  minutes: number;
+}
+
+const DEFAULT_SETUP: SetupPrefs = { space: 'living', equipment: ['soft', 'markers'], minutes: 15 };
+
+export interface CompletedSessionInput {
+  plan: SessionPlan;
+  seconds: number;
+  reps: number;
+  drillIds: string[];
+}
+
+interface AppState {
+  ready: boolean;
+  progress: ProgressState;
+  setup: SetupPrefs;
+  activePlan: SessionPlan | null;
+  setSetup: (s: SetupPrefs) => void;
+  startPlan: (p: SessionPlan) => void;
+  clearPlan: () => void;
+  toggleFavorite: (drillId: string) => void;
+  completeChallenge: (challengeId: string) => void;
+  logSession: (input: CompletedSessionInput) => SessionLog;
+  resetProgress: () => void;
+}
+
+const Ctx = createContext<AppState | null>(null);
+
+export function AppStateProvider({ children }: { children: ReactNode }) {
+  const [ready, setReady] = useState(false);
+  const [progress, setProgress] = useState<ProgressState>(EMPTY_PROGRESS);
+  const [setup, setSetupState] = useState<SetupPrefs>(DEFAULT_SETUP);
+  const [activePlan, setActivePlan] = useState<SessionPlan | null>(null);
+  const progressRef = useRef(progress);
+  progressRef.current = progress;
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      const [p, s, a] = await Promise.all([
+        loadJSON<ProgressState>(KEYS.progress, EMPTY_PROGRESS),
+        loadJSON<SetupPrefs>(KEYS.setup, DEFAULT_SETUP),
+        loadJSON<SessionPlan | null>(KEYS.activePlan, null),
+      ]);
+      if (!alive) return;
+      setProgress({ ...EMPTY_PROGRESS, ...p });
+      setSetupState({ ...DEFAULT_SETUP, ...s });
+      // Drop stale plans that reference drills removed in an update.
+      setActivePlan(a && a.blocks.every((b) => DRILL_MAP[b.drillId]) ? a : null);
+      setReady(true);
+    })();
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const commitProgress = useCallback((next: ProgressState) => {
+    progressRef.current = next;
+    setProgress(next);
+    void saveJSON(KEYS.progress, next);
+  }, []);
+
+  const setSetup = useCallback((s: SetupPrefs) => {
+    setSetupState(s);
+    void saveJSON(KEYS.setup, s);
+  }, []);
+
+  const startPlan = useCallback((p: SessionPlan) => {
+    setActivePlan(p);
+    void saveJSON(KEYS.activePlan, p);
+  }, []);
+
+  const clearPlan = useCallback(() => {
+    setActivePlan(null);
+    void saveJSON(KEYS.activePlan, null);
+  }, []);
+
+  const toggleFavorite = useCallback(
+    (drillId: string) => {
+      const p = progressRef.current;
+      const favorites = p.favorites.includes(drillId) ? p.favorites.filter((f) => f !== drillId) : [...p.favorites, drillId];
+      commitProgress({ ...p, favorites });
+    },
+    [commitProgress],
+  );
+
+  const completeChallenge = useCallback(
+    (challengeId: string) => {
+      const p = progressRef.current;
+      if (p.completedChallenges.includes(challengeId)) return;
+      const ch = TIERS.flatMap((t) => t.challenges).find((c) => c.id === challengeId);
+      commitProgress({ ...p, completedChallenges: [...p.completedChallenges, challengeId], bonusXp: p.bonusXp + (ch?.xp ?? 0) });
+    },
+    [commitProgress],
+  );
+
+  const logSession = useCallback(
+    ({ plan, seconds, reps, drillIds }: CompletedSessionInput): SessionLog => {
+      const p = progressRef.current;
+      const date = localDate();
+      const streakAfter = computeStreaks([...p.sessions, { date } as SessionLog], date).current;
+      const categories = [...new Set(drillIds.map((id) => DRILL_MAP[id]?.category).filter(Boolean))] as CategoryId[];
+      const eq = plan.equipment ?? [];
+      const log: SessionLog = {
+        id: uid('log'),
+        date,
+        finishedAt: Date.now(),
+        seconds,
+        reps,
+        drillIds,
+        categories,
+        xp: sessionXp(seconds, drillIds, reps, streakAfter),
+        usedSoftBall: eq.includes('soft') && !eq.includes('ball'),
+        usedWall: drillIds.some((id) => DRILL_MAP[id]?.needs.wall),
+      };
+      commitProgress({ ...p, sessions: [...p.sessions, log] });
+      return log;
+    },
+    [commitProgress],
+  );
+
+  const resetProgress = useCallback(() => commitProgress(EMPTY_PROGRESS), [commitProgress]);
+
+  const value = useMemo<AppState>(
+    () => ({ ready, progress, setup, activePlan, setSetup, startPlan, clearPlan, toggleFavorite, completeChallenge, logSession, resetProgress }),
+    [ready, progress, setup, activePlan, setSetup, startPlan, clearPlan, toggleFavorite, completeChallenge, logSession, resetProgress],
+  );
+
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}
+
+export function useAppState(): AppState {
+  const v = useContext(Ctx);
+  if (!v) throw new Error('useAppState must be used inside <AppStateProvider>');
+  return v;
+}

@@ -1,0 +1,36 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
+/**
+ * Thin JSON wrapper over AsyncStorage. On web, AsyncStorage is backed by
+ * window.localStorage, so everything works offline on GitHub Pages too.
+ */
+export async function loadJSON<T>(key: string, fallback: T): Promise<T> {
+  try {
+    const raw = await AsyncStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export async function saveJSON<T>(key: string, value: T): Promise<void> {
+  try {
+    await AsyncStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Storage full or unavailable (e.g. private browsing). The app keeps working in memory.
+  }
+}
+
+export async function removeKey(key: string): Promise<void> {
+  try {
+    await AsyncStorage.removeItem(key);
+  } catch {
+    // ignore
+  }
+}
+
+export const KEYS = {
+  progress: 'pitchanywhere.progress.v1',
+  activePlan: 'pitchanywhere.activePlan.v1',
+  setup: 'pitchanywhere.setup.v1',
+} as const;

@@ -1,0 +1,92 @@
+name: Android checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      eas_build:
+        description: Also queue a production .aab on EAS (needs the EXPO_TOKEN secret)
+        type: boolean
+        default: false
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Fast checks on every push/PR: types, Expo config health, and a full
+  # Android (Hermes) JS bundle, which catches most "works on web, breaks on Android" issues.
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Expo Doctor
+        run: npx expo-doctor
+      - name: Bundle JavaScript for Android
+        env:
+          CI: 1
+        run: npx expo export -p android --output-dir dist-android
+
+  # Compiles the real native Android project (prebuild + Gradle) so native
+  # config mistakes in app.json surface before an EAS build costs you a queue slot.
+  gradle:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v6
+      - run: npm ci
+      - name: Generate native Android project
+        run: npx expo prebuild --platform android --no-install --clean
+      - name: Assemble debug APK
+        working-directory: android
+        run: ./gradlew assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pitchanywhere-debug-apk
+          path: android/app/build/outputs/apk/debug/*.apk
+          retention-days: 7
+
+  # Optional: queue the Play Store .aab on EAS from the Actions tab.
+  eas-production:
+    needs: verify
+    if: github.event_name == 'workflow_dispatch' && inputs.eas_build
+    runs-on: ubuntu-latest
+    env:
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - name: Check for EXPO_TOKEN
+        if: env.EXPO_TOKEN == ''
+        run: |
+          echo "::error::Add an EXPO_TOKEN repository secret (expo.dev > Account settings > Access tokens)."
+          exit 1
+      - uses: expo/expo-github-action@v9
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+      - run: npm ci
+      - name: Queue production Android build (.aab)
+        run: eas build --platform android --profile production --non-interactive --no-wait

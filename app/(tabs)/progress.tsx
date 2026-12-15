@@ -1,0 +1,192 @@
+import { Ionicons } from '@/components/Icon';
+import { useMemo, useState } from 'react';
+import { Pressable, Text, View } from 'react-native';
+
+import { Button, Card, Header, ProgressBar, Screen, SectionTitle, Stat, formatSeconds } from '@/components/ui';
+import { categoryMeta, COLORS } from '@/constants/options';
+import { DRILL_MAP } from '@/data/drills';
+import { BADGES, TIERS } from '@/data/skillTree';
+import { useAppState } from '@/hooks/useAppState';
+import { computeStreaks, currentTier, earnedBadges, localDate, totals } from '@/lib/progress';
+
+export default function Progress() {
+  const { progress, completeChallenge, resetProgress, ready } = useAppState();
+  const [confirmReset, setConfirmReset] = useState(false);
+
+  const t = useMemo(() => totals(progress), [progress]);
+  const streaks = useMemo(() => computeStreaks(progress.sessions), [progress.sessions]);
+  const tierInfo = useMemo(() => currentTier(progress), [progress]);
+  const badges = useMemo(() => earnedBadges(progress), [progress]);
+
+  // Last 28 days of activity (minutes per local day).
+  // Date-dependent UI renders only on the client (static HTML was built on another day).
+  const heat = useMemo(() => {
+    if (!ready) return [];
+    const perDay = new Map<string, number>();
+    progress.sessions.forEach((s) => perDay.set(s.date, (perDay.get(s.date) ?? 0) + s.seconds / 60));
+    const days: { date: string; minutes: number }[] = [];
+    for (let i = 27; i >= 0; i--) {
+      const date = localDate(Date.now() - i * 86_400_000);
+      days.push({ date, minutes: perDay.get(date) ?? 0 });
+    }
+    return days;
+  }, [progress.sessions, ready]);
+
+  return (
+    <Screen>
+      <Header eyebrow="Progress" title={tierInfo.tier.name} subtitle={tierInfo.tier.tagline} />
+
+      <View className="flex-row flex-wrap gap-2">
+        <Stat label={streaks.trainedToday ? 'Day streak (today ✓)' : 'Day streak'} value={streaks.current} icon="flame" color={COLORS.amber} />
+        <Stat label="Total XP" value={t.xp} icon="star" />
+        <Stat label="Minutes trained" value={t.minutes} icon="time" color={COLORS.sky} />
+        <Stat label={`Sessions · best streak ${streaks.longest}`} value={t.sessions} icon="calendar" color={COLORS.rose} />
+      </View>
+
+      <Card className="gap-2">
+        <SectionTitle right={<Text className="text-xs text-ink-soft">Last 4 weeks</Text>}>Activity</SectionTitle>
+        <View className="min-h-[40px] flex-row flex-wrap gap-1.5">
+          {heat.map((d) => {
+            const lvl = d.minutes === 0 ? 0 : d.minutes < 10 ? 1 : d.minutes < 25 ? 2 : 3;
+            const bg = ['#334155', '#065F46', '#059669', '#10B981'][lvl];
+            return (
+              <View
+                key={d.date}
+                accessibilityLabel={`${d.date}: ${Math.round(d.minutes)} minutes`}
+                style={{ width: '12.4%', aspectRatio: 1, borderRadius: 6, backgroundColor: bg, borderWidth: d.date === localDate() ? 1.5 : 0, borderColor: COLORS.white }}
+              />
+            );
+          })}
+        </View>
+      </Card>
+
+      {/* Skill progression tree */}
+      <View className="gap-2">
+        <SectionTitle>Skill tree</SectionTitle>
+        {TIERS.map((tier, i) => {
+          const unlocked = i <= tierInfo.index;
+          const isCurrent = i === tierInfo.index;
+          return (
+            <View key={tier.id} className="flex-row gap-3">
+              <View className="items-center">
+                <View
+                  className="h-12 w-12 items-center justify-center rounded-full border-2"
+                  style={{ borderColor: unlocked ? COLORS.pitch : COLORS.line, backgroundColor: isCurrent ? COLORS.pitch : unlocked ? '#064E3B' : COLORS.card }}
+                >
+                  <Ionicons name={(unlocked ? tier.icon : 'lock-closed') as never} size={22} color={isCurrent ? COLORS.ink : unlocked ? COLORS.pitch : COLORS.soft} />
+                </View>
+                {i < TIERS.length - 1 && <View style={{ width: 3, flex: 1, minHeight: 24, backgroundColor: i < tierInfo.index ? COLORS.pitch : COLORS.line }} />}
+              </View>
+              <View className={`mb-3 flex-1 gap-2 rounded-2xl border p-3 ${isCurrent ? 'border-pitch bg-pitch/10' : 'border-ink-line bg-ink-card'}`}>
+                <View className="flex-row items-center justify-between">
+                  <Text className={`text-base font-bold ${unlocked ? 'text-white' : 'text-ink-soft'}`}>{tier.name}</Text>
+                  <Text className="text-[11px] text-ink-soft">
+                    {tier.minXp} XP · {tier.minSessions} sessions
+                  </Text>
+                </View>
+                <Text className="text-xs text-ink-soft">{tier.tagline}</Text>
+                {isCurrent && tierInfo.next && (
+                  <View className="gap-1">
+                    <ProgressBar value={tierInfo.progressToNext} />
+                    <Text className="text-[11px] text-ink-soft">
+                      Next: {tierInfo.next.name}, needs {Math.max(0, tierInfo.next.minXp - t.xp)} more XP and {Math.max(0, tierInfo.next.minSessions - t.sessions)} more sessions
+                    </Text>
+                  </View>
+                )}
+                {tier.challenges.map((c) => {
+                  const done = progress.completedChallenges.includes(c.id);
+                  return (
+                    <Pressable
+                      key={c.id}
+                      disabled={!unlocked || done}
+                      onPress={() => completeChallenge(c.id)}
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked: done, disabled: !unlocked }}
+                      className={`flex-row items-start gap-2 rounded-xl p-2 ${unlocked ? 'bg-ink/60' : 'opacity-50'}`}
+                    >
+                      <Ionicons name={done ? 'checkmark-circle' : unlocked ? 'ellipse-outline' : 'lock-closed-outline'} size={18} color={done ? COLORS.pitch : COLORS.soft} />
+                      <View className="flex-1">
+                        <Text className={`text-sm font-semibold ${done ? 'text-pitch' : 'text-white'}`}>{c.title}</Text>
+                        <Text className="text-xs text-ink-soft">{c.detail}</Text>
+                      </View>
+                      <Text className="text-xs font-bold text-amber">+{c.xp}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+          );
+        })}
+        <Text className="text-xs text-ink-soft">Tap an unlocked challenge once you’ve nailed it to claim its XP.</Text>
+      </View>
+
+      <View className="gap-2">
+        <SectionTitle right={<Text className="text-xs text-ink-soft">{badges.size}/{BADGES.length}</Text>}>Badges</SectionTitle>
+        <View className="flex-row flex-wrap gap-2">
+          {BADGES.map((b) => {
+            const got = badges.has(b.id);
+            return (
+              <View key={b.id} className={`w-[48%] flex-row items-center gap-2 rounded-xl border p-2.5 ${got ? 'border-amber/50 bg-amber/10' : 'border-ink-line bg-ink-card opacity-60'}`}>
+                <Ionicons name={(got ? b.icon : `${b.icon}-outline`) as never} size={22} color={got ? COLORS.amber : COLORS.soft} />
+                <View className="flex-1">
+                  <Text className={`text-xs font-bold ${got ? 'text-white' : 'text-slate-300'}`}>{b.name}</Text>
+                  <Text className="text-[10px] leading-3 text-ink-soft">{b.detail}</Text>
+                </View>
+              </View>
+            );
+          })}
+        </View>
+      </View>
+
+      <View className="gap-2">
+        <SectionTitle>Recent sessions</SectionTitle>
+        {progress.sessions.length === 0 && <Text className="text-sm text-ink-soft">No sessions yet. Your first one is a hallway away.</Text>}
+        {[...progress.sessions]
+          .reverse()
+          .slice(0, 10)
+          .map((s) => (
+            <Card key={s.id} className="gap-1 p-3">
+              <View className="flex-row items-center justify-between">
+                <Text className="text-sm font-bold text-white">{s.date}</Text>
+                <Text className="text-xs font-bold text-pitch">+{s.xp} XP</Text>
+              </View>
+              <Text className="text-xs text-ink-soft">
+                {formatSeconds(s.seconds)} · {s.reps} reps · {s.drillIds.length} drill{s.drillIds.length === 1 ? '' : 's'}
+              </Text>
+              <View className="flex-row flex-wrap gap-1">
+                {s.drillIds.map((id, i) => {
+                  const d = DRILL_MAP[id];
+                  if (!d) return null;
+                  return (
+                    <Text key={`${id}-${i}`} className="text-[11px]" style={{ color: categoryMeta(d.category).color }}>
+                      • {d.name}
+                    </Text>
+                  );
+                })}
+              </View>
+            </Card>
+          ))}
+      </View>
+
+      {confirmReset ? (
+        <Card className="gap-2 border-rose">
+          <Text className="text-sm text-white">Erase all streaks, XP, badges and saved drills on this device?</Text>
+          <View className="flex-row gap-2">
+            <Button className="flex-1" label="Cancel" variant="secondary" onPress={() => setConfirmReset(false)} />
+            <Button
+              className="flex-1"
+              label="Erase"
+              variant="danger"
+              onPress={() => {
+                resetProgress();
+                setConfirmReset(false);
+              }}
+            />
+          </View>
+        </Card>
+      ) : (
+        <Button label="Reset progress" icon="trash-outline" variant="ghost" onPress={() => setConfirmReset(true)} />
+      )}
+    </Screen>
+  );
+}
