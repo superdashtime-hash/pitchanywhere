@@ -33,4 +33,5 @@ export const KEYS = {
   progress: 'pitchanywhere.progress.v1',
   activePlan: 'pitchanywhere.activePlan.v1',
   setup: 'pitchanywhere.setup.v1',
+  settings: 'pitchanywhere.settings.v1',
 } as const;

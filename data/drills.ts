@@ -1,10 +1,10 @@
-import type { CategoryId, Drill } from '@/lib/types';
+import type { BaseDrill, CategoryId, Drill } from '@/lib/types';
 
 /**
  * 18 pre-loaded drills. Diagram coordinates use a 100 x 60 viewBox
  * (x to the right, y downward). "marker" objects are makeshift cones.
  */
-export const DRILLS: Drill[] = [
+const BASE_DRILLS: BaseDrill[] = [
   // ───────────────────────── FIRST TOUCH & CONTROL ─────────────────────────
   {
     id: 'sock-juggle-ladder',
@@ -39,7 +39,7 @@ export const DRILLS: Drill[] = [
         { kind: 'ball', x: 50, y: 22, note: 'Rolled socks: pop to waist height, never higher.' },
       ],
       paths: [
-        { kind: 'ball', points: [[50, 38], [47, 22], [50, 30], [53, 20], [50, 36]], label: 'Laces → thigh → laces' },
+        { kind: 'ball', points: [[50, 38], [47, 22], [50, 30], [53, 20], [50, 36]], label: 'Laces → thigh → laces', air: true },
         { kind: 'run', points: [[50, 40], [46, 42], [54, 42], [50, 40]], label: 'Tiny adjustment steps' },
       ],
     },
@@ -154,7 +154,7 @@ export const DRILLS: Drill[] = [
         { kind: 'player', x: 50, y: 44, label: 'You' },
         { kind: 'ball', x: 50, y: 10, note: 'Toss it 1–2 m up.' },
       ],
-      paths: [{ kind: 'ball', points: [[50, 40], [50, 10], [50, 36], [52, 42]], label: 'Toss → cushion → dead' }],
+      paths: [{ kind: 'ball', points: [[50, 40], [50, 10], [50, 36], [52, 42]], label: 'Toss → cushion → dead', air: true }],
     },
   },
 
@@ -232,8 +232,8 @@ export const DRILLS: Drill[] = [
         { kind: 'ball', x: 50, y: 26 },
       ],
       paths: [
-        { kind: 'ball', points: [[50, 26], [50, 32], [62, 24]], label: 'V-pull: back, then 45° forward' },
-        { kind: 'ball', points: [[50, 26], [50, 32], [40, 36]], label: 'L-turn: back, then behind leg' },
+        { kind: 'ball', points: [[50, 26], [50, 32], [62, 24]], label: 'V-pull: back, then 45° forward', step: 0 },
+        { kind: 'ball', points: [[50, 26], [50, 32], [40, 36]], label: 'L-turn: back, then behind leg', step: 1 },
       ],
     },
   },
@@ -501,8 +501,8 @@ export const DRILLS: Drill[] = [
         { kind: 'ball', x: 50, y: 42 },
       ],
       paths: [
-        { kind: 'ball', points: [[50, 42], [27, 12]], label: 'Volley low-left' },
-        { kind: 'ball', points: [[50, 42], [73, 12]], label: 'Volley low-right' },
+        { kind: 'ball', points: [[50, 42], [27, 12]], label: 'Volley low-left', step: 0, air: true },
+        { kind: 'ball', points: [[50, 42], [73, 12]], label: 'Volley low-right', step: 1, air: true },
       ],
     },
   },
@@ -690,6 +690,126 @@ export const DRILLS: Drill[] = [
     },
   },
 ];
+
+type DrillExtras = Pick<Drill, 'skills' | 'purpose' | 'easier' | 'harder'>;
+
+/** Learning content: which skills each drill builds, why, and how to scale it. */
+const EXTRAS: Record<string, DrillExtras> = {
+  'sock-juggle-ladder': {
+    skills: ['juggling', 'first-touch', 'weak-foot'],
+    purpose: 'Juggling teaches your foot to meet the ball softly. That same feel controls long passes and dropping balls in a match.',
+    easier: 'Let the socks bounce once on the floor between every touch.',
+    harder: 'Switch to a tennis ball, or do the ladder with your weak foot only.',
+  },
+  'toe-taps-sole-rolls': {
+    skills: ['close-control', 'speed', 'scanning'],
+    purpose: 'Quick, light contacts build the foot speed you need to keep the ball when a defender closes in.',
+    easier: 'Hold onto a chair or wall for balance and go at half speed.',
+    harder: 'Call out a colour or number you see on the wall every 5 taps to force your eyes up.',
+  },
+  'wall-rebound-first-touch': {
+    skills: ['first-touch', 'scanning', 'passing'],
+    purpose: 'Good players decide where the first touch goes before the ball arrives. This drill makes the shoulder check automatic.',
+    easier: 'Stand closer to the wall and pass softer so the rebound is slower.',
+    harder: 'Use the outside of your foot for the first touch, or narrow the gates to a ball-width.',
+  },
+  'drop-and-kill': {
+    skills: ['juggling', 'first-touch'],
+    purpose: 'Killing a high ball dead wins you time. It is the difference between keeping a long pass and losing it.',
+    easier: 'Toss lower (head height) and use only your thigh.',
+    harder: 'Toss higher and kill it with your weak foot, then take a touch away immediately.',
+  },
+  'bottle-slalom': {
+    skills: ['close-control', 'weak-foot', 'speed'],
+    purpose: 'Weaving through tight gaps with both feet is the core of dribbling past real defenders.',
+    easier: 'Move the bottles further apart and walk it first.',
+    harder: 'Use only your weak foot, or only the outside of your foot. Time every lap.',
+  },
+  'hallway-v-pulls': {
+    skills: ['turns', 'close-control'],
+    purpose: 'The V-pull and L-turn are two of the simplest ways to shake a defender in a tight space.',
+    easier: 'Do each move slowly with a pause between the pull and the push.',
+    harder: 'Chain them: V-pull right into L-turn left with no stop.',
+  },
+  'backpack-box-escape': {
+    skills: ['turns', 'close-control', 'speed'],
+    purpose: 'Matches are won by the first two steps after a move. This drill links skill to an explosive exit.',
+    easier: 'Make the box bigger and escape at jogging pace.',
+    harder: 'Shrink the box to 2×2 m and escape with your weak foot only.',
+  },
+  'figure-8-shoes': {
+    skills: ['close-control', 'weak-foot'],
+    purpose: 'Constant turning with both feet builds the close control you need when you are under pressure.',
+    easier: 'Place the shoes further apart for wider turns.',
+    harder: 'Bring the shoes to 60 cm apart and use soles only.',
+  },
+  'wall-two-touch': {
+    skills: ['passing', 'first-touch', 'weak-foot'],
+    purpose: 'Control-and-pass is the rhythm of real football. Thousands of reps make it automatic.',
+    easier: 'Take three touches instead of two and stand closer.',
+    harder: 'Go one-touch, alternating feet, from 5 m.',
+  },
+  'shoe-gate-precision': {
+    skills: ['passing', 'first-touch'],
+    purpose: 'Passing through gaps is exactly what you do between defenders’ legs in a game.',
+    easier: 'Widen the gate to 1.5 m.',
+    harder: 'Shrink the gate to a ball-and-a-half and pass with your weak foot.',
+  },
+  'curb-one-touch-weak-foot': {
+    skills: ['weak-foot', 'passing', 'scanning'],
+    purpose: 'A reliable weak foot makes you impossible to show onto one side.',
+    easier: 'Allow a control touch before each pass.',
+    harder: 'Strike from further away and alternate inside foot and laces.',
+  },
+  'bottle-knockdown': {
+    skills: ['shooting', 'passing'],
+    purpose: 'Most goals are placed, not blasted. Hitting a small target trains accuracy under control.',
+    easier: 'Move closer (3 m) and use a bigger target such as a box.',
+    harder: 'Strike first-time from a rolling ball, or from 8 m with your weak foot.',
+  },
+  'wall-target-volleys': {
+    skills: ['shooting', 'juggling', 'weak-foot'],
+    purpose: 'Volleys need perfect timing. Training it solo makes match chances feel easy.',
+    easier: 'Let the ball bounce once first (half-volley).',
+    harder: 'Volley a tennis ball, or volley with your weak foot only.',
+  },
+  'backpack-goal-finishing': {
+    skills: ['shooting', 'close-control', 'speed'],
+    purpose: 'Real finishing is dribble, beat a player, shoot. This puts all three together at speed.',
+    easier: 'Walk in and shoot from a standing ball.',
+    harder: 'Shoot within one touch after the cut, and only count goals in the corners.',
+  },
+  'invisible-ladder': {
+    skills: ['speed', 'balance'],
+    purpose: 'Fast, precise footwork helps you adjust your body to every bad bounce and pass.',
+    easier: 'Do each pattern walking, saying the rhythm out loud.',
+    harder: 'Add a ball: finish each run with a touch past an imaginary defender.',
+  },
+  'shadow-defending': {
+    skills: ['defending', 'speed'],
+    purpose: 'Good defending is footwork and patience. This builds the body shape to stop attackers solo.',
+    easier: 'Shorter shuffles and no recovery sprint.',
+    harder: 'Mirror a video of a dribbling player, or have a friend call directions at random.',
+  },
+  'shoe-shuttle-sprints': {
+    skills: ['speed'],
+    purpose: 'Football speed is stopping and starting, not straight lines. Shuttles train exactly that.',
+    easier: 'Use only the 3 m and 6 m markers.',
+    harder: 'Dribble a ball through the shuttles.',
+  },
+  'skater-hops': {
+    skills: ['balance', 'speed'],
+    purpose: 'Single-leg strength gives you a stable standing leg for every pass and shot, and protects your ankles and knees.',
+    easier: 'Hop a shorter distance and let the free foot touch down.',
+    harder: 'Hop further, and stick each landing for 3 seconds with eyes closed.',
+  },
+};
+
+export const DRILLS: Drill[] = BASE_DRILLS.map((d) => {
+  const extra = EXTRAS[d.id];
+  if (!extra) throw new Error(`Missing learning content for drill ${d.id}`);
+  return { ...d, ...extra };
+});
 
 export const DRILL_MAP: Record<string, Drill> = Object.fromEntries(DRILLS.map((d) => [d.id, d]));
 

@@ -4,8 +4,9 @@ import { Pressable, Text, View } from 'react-native';
 
 import { equipmentSummary } from '@/components/DrillCard';
 import { PitchDiagram } from '@/components/PitchDiagram';
+import type { IconName } from '@/components/ui';
 import { Button, Card, DifficultyBadge, Pill, Screen, formatSeconds } from '@/components/ui';
-import { categoryMeta, COLORS, SIZE_LABEL } from '@/constants/options';
+import { categoryMeta, COLORS, SIZE_LABEL, skillMeta } from '@/constants/options';
 import { DRILLS, getDrill } from '@/data/drills';
 import { useAppState } from '@/hooks/useAppState';
 import { singleDrillPlan } from '@/lib/sessionGenerator';
@@ -65,7 +66,27 @@ export default function DrillDetail() {
         </View>
       </View>
 
-      <PitchDiagram diagram={drill.diagram} />
+      <View className="flex-row flex-wrap gap-1.5">
+        {drill.skills.map((sk) => {
+          const m = skillMeta(sk);
+          return (
+            <View key={sk} className="flex-row items-center gap-1 rounded-full bg-sky-500/15 px-2.5 py-1">
+              <Ionicons name={m.icon as IconName} size={12} color={COLORS.sky} />
+              <Text className="text-[11px] font-semibold text-sky-300">{m.label}</Text>
+            </View>
+          );
+        })}
+      </View>
+
+      <PitchDiagram diagram={drill.diagram} autoPlay />
+
+      <Card className="flex-row gap-3">
+        <Ionicons name="trophy-outline" size={22} color={COLORS.pitch} />
+        <View className="flex-1 gap-1">
+          <Text className="text-sm font-bold text-pitch">Why it matters</Text>
+          <Text className="text-sm leading-5 text-slate-200">{drill.purpose}</Text>
+        </View>
+      </Card>
 
       <Card className="flex-row gap-3 border-amber/40">
         <Ionicons name="bulb" size={22} color={COLORS.amber} />
@@ -99,6 +120,23 @@ export default function DrillDetail() {
           </View>
         ))}
       </Card>
+
+      <View className="flex-row flex-wrap gap-2">
+        <Card className="min-w-[45%] flex-1 gap-1">
+          <View className="flex-row items-center gap-1.5">
+            <Ionicons name="arrow-down-circle" size={18} color={COLORS.sky} />
+            <Text className="text-sm font-bold text-sky-300">Make it easier</Text>
+          </View>
+          <Text className="text-sm leading-5 text-slate-200">{drill.easier}</Text>
+        </Card>
+        <Card className="min-w-[45%] flex-1 gap-1">
+          <View className="flex-row items-center gap-1.5">
+            <Ionicons name="arrow-up-circle" size={18} color={COLORS.rose} />
+            <Text className="text-sm font-bold text-rose">Make it harder</Text>
+          </View>
+          <Text className="text-sm leading-5 text-slate-200">{drill.harder}</Text>
+        </Card>
+      </View>
 
       <View className="gap-2">
         <Button

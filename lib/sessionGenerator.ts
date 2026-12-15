@@ -1,14 +1,19 @@
 import { SIZE_RANK, SPACES } from '@/constants/options';
 import { DRILLS, DRILL_MAP } from '@/data/drills';
-import { seededRandom, shuffle, uid } from '@/lib/random';
-import type { Difficulty, Drill, EquipmentId, SessionBlock, SessionPlan, SpaceId } from '@/lib/types';
+import { seededRandom, uid } from '@/lib/random';
+import type { Challenge, Difficulty, Drill, EquipmentId, SessionBlock, SessionPlan, SkillId, SpaceId } from '@/lib/types';
 
 const DIFF_RANK: Record<Difficulty, number> = { Beginner: 0, Intermediate: 1, Advanced: 2 };
+const TRANSITION_S = 10;
 
 export interface GeneratorInput {
   space: SpaceId;
   equipment: EquipmentId[];
   minutes: number;
+  /** Skills to focus on. Empty = a balanced mix. */
+  focus?: SkillId[];
+  challenge?: Challenge;
+  /** Highest difficulty unlocked by the user's tier ("Push me" ignores it). */
   maxDifficulty?: Difficulty;
   seed?: number;
 }
@@ -41,86 +46,116 @@ function blockSeconds(b: SessionBlock): number {
   return b.sets * b.workSeconds + Math.max(0, b.sets - 1) * b.restSeconds;
 }
 
-export function planSeconds(plan: SessionPlan): number {
-  // 10 s transition between drills.
-  return plan.blocks.reduce((sum, b) => sum + blockSeconds(b), 0) + Math.max(0, plan.blocks.length - 1) * 10;
+export function planSeconds(plan: Pick<SessionPlan, 'blocks'>): number {
+  return plan.blocks.reduce((sum, b) => sum + blockSeconds(b), 0) + Math.max(0, plan.blocks.length - 1) * TRANSITION_S;
+}
+
+const DIFF_PREF: Record<Challenge, Record<Difficulty, number>> = {
+  easy: { Beginner: 4, Intermediate: 1, Advanced: -8 },
+  balanced: { Beginner: 0, Intermediate: 1, Advanced: 0 },
+  hard: { Beginner: -2, Intermediate: 2, Advanced: 5 },
+};
+
+function allowedPool(input: GeneratorInput): Drill[] {
+  const fits = fittingDrills(input.space, input.equipment);
+  const challenge = input.challenge ?? 'balanced';
+  if (challenge === 'hard') return fits;
+  const maxRank = DIFF_RANK[input.maxDifficulty ?? 'Advanced'];
+  const capped = fits.filter((d) => DIFF_RANK[d.difficulty] <= maxRank);
+  return capped.length ? capped : fits;
+}
+
+/** Higher = better match for the user's focus skills and challenge level. */
+function scoreDrill(d: Drill, input: GeneratorInput, rand: () => number): number {
+  const focus = input.focus ?? [];
+  const matches = d.skills.filter((s) => focus.includes(s)).length;
+  return matches * 10 + DIFF_PREF[input.challenge ?? 'balanced'][d.difficulty] + rand() * 3;
 }
 
 /**
  * Assembles a time-boxed routine from drills that fit the space and makeshift kit:
- * an optional footwork warm-up, category-diverse main blocks, and a finisher,
- * then scales sets so the routine lands on the requested duration.
+ * a footwork warm-up, main drills chosen by skill focus + variety, and the
+ * hardest drill as a finisher; then scales sets to land on the requested duration.
  */
 export function generateSession(input: GeneratorInput): SessionPlan {
   const seed = input.seed ?? Date.now();
   const rand = seededRandom(seed);
-  const maxRank = DIFF_RANK[input.maxDifficulty ?? 'Advanced'];
   const budget = input.minutes * 60;
-
-  const pool = fittingDrills(input.space, input.equipment).filter((d) => DIFF_RANK[d.difficulty] <= maxRank);
-  const blocks: SessionBlock[] = [];
-  if (pool.length === 0) {
-    return { id: uid('plan'), title: 'No matching drills', createdAt: Date.now(), minutes: input.minutes, blocks, space: input.space, equipment: input.equipment };
-  }
-
-  const targetCount = input.minutes <= 5 ? 2 : input.minutes <= 15 ? 4 : 6;
-  const used = new Set<string>();
-
-  // Warm-up: a footwork drill when the session is long enough.
-  const warmups = shuffle(pool.filter((d) => d.category === 'fitness'), rand);
-  if (input.minutes >= 15 && warmups.length) {
-    const w = warmups.sort((a, b) => DIFF_RANK[a.difficulty] - DIFF_RANK[b.difficulty])[0];
-    blocks.push({ drillId: w.id, sets: 2, workSeconds: w.workSeconds, restSeconds: w.restSeconds, role: 'warmup' });
-    used.add(w.id);
-  }
-
-  // Main: round-robin across categories so the session is varied.
-  const byCat = new Map<string, Drill[]>();
-  for (const d of shuffle(pool, rand)) {
-    if (used.has(d.id)) continue;
-    const list = byCat.get(d.category) ?? [];
-    list.push(d);
-    byCat.set(d.category, list);
-  }
-  // Ball work first, fitness last.
-  const catOrder = shuffle([...byCat.keys()].filter((c) => c !== 'fitness'), rand);
-  if (byCat.has('fitness')) catOrder.push('fitness');
-  while (blocks.length < targetCount && catOrder.some((c) => (byCat.get(c) ?? []).length > 0)) {
-    for (const c of catOrder) {
-      if (blocks.length >= targetCount) break;
-      const next = byCat.get(c)?.shift();
-      if (!next) continue;
-      blocks.push({ drillId: next.id, sets: next.sets, workSeconds: next.workSeconds, restSeconds: next.restSeconds, role: 'main' });
-      used.add(next.id);
-    }
-  }
-  if (blocks.length > 1) {
-    // Hardest main drill finishes the session.
-    const mainIdx = blocks.map((b, i) => [b, i] as const).filter(([b]) => b.role === 'main');
-    const [, hardestIdx] = mainIdx.reduce((best, cur) =>
-      DIFF_RANK[DRILL_MAP[cur[0].drillId].difficulty] > DIFF_RANK[DRILL_MAP[best[0].drillId].difficulty] ? cur : best,
-    );
-    const [hardest] = blocks.splice(hardestIdx, 1);
-    blocks.push({ ...hardest, role: 'finisher' });
-  }
-
-  fitToBudget(blocks, budget);
-
-  const spaceLabel = SPACES.find((s) => s.id === input.space)!.label;
-  return {
+  const pool = allowedPool(input);
+  const base = {
     id: uid('plan'),
-    title: `${input.minutes}-min ${spaceLabel.split(' / ')[0]} Session`,
     createdAt: Date.now(),
     space: input.space,
     equipment: input.equipment,
     minutes: input.minutes,
-    blocks,
+    focus: input.focus ?? [],
+    challenge: input.challenge ?? 'balanced',
   };
+  if (pool.length === 0) return { ...base, title: 'No matching drills', blocks: [] };
+
+  const targetCount = input.minutes <= 5 ? 2 : input.minutes <= 15 ? 4 : 6;
+  const scores = new Map(pool.map((d) => [d.id, scoreDrill(d, input, rand)]));
+  const used = new Set<string>();
+  const blocks: SessionBlock[] = [];
+
+  // Warm-up: the easiest-scoring fitness drill when there's time for one.
+  const warmups = pool.filter((d) => d.category === 'fitness').sort((a, b) => DIFF_RANK[a.difficulty] - DIFF_RANK[b.difficulty] || scores.get(b.id)! - scores.get(a.id)!);
+  if (input.minutes >= 15 && warmups.length && pool.length > 2) {
+    const w = warmups[0];
+    blocks.push({ drillId: w.id, sets: 2, workSeconds: w.workSeconds, restSeconds: w.restSeconds, role: 'warmup' });
+    used.add(w.id);
+  }
+
+  // Main: greedy by score, with a penalty for repeating a category (variety).
+  const usedCats = new Map<string, number>();
+  while (blocks.length < targetCount) {
+    let best: Drill | undefined;
+    let bestScore = -Infinity;
+    for (const d of pool) {
+      if (used.has(d.id)) continue;
+      const s = scores.get(d.id)! - (usedCats.get(d.category) ?? 0) * 6;
+      if (s > bestScore) {
+        bestScore = s;
+        best = d;
+      }
+    }
+    if (!best) break;
+    blocks.push({ drillId: best.id, sets: best.sets, workSeconds: best.workSeconds, restSeconds: best.restSeconds, role: 'main' });
+    used.add(best.id);
+    usedCats.set(best.category, (usedCats.get(best.category) ?? 0) + 1);
+  }
+
+  orderBlocks(blocks);
+  fitToBudget(blocks, budget);
+
+  const spaceLabel = SPACES.find((s) => s.id === input.space)!.label;
+  return { ...base, title: `${input.minutes}-min ${spaceLabel.split(' / ')[0]} Session`, blocks };
+}
+
+/** Ball work before fitness, hardest main drill last as the finisher. */
+function orderBlocks(blocks: SessionBlock[]) {
+  const warm = blocks.filter((b) => b.role === 'warmup');
+  const main: SessionBlock[] = blocks.filter((b) => b.role !== 'warmup').map((b) => ({ ...b, role: 'main' }));
+  main.sort((a, b) => {
+    const fa = DRILL_MAP[a.drillId].category === 'fitness' ? 1 : 0;
+    const fb = DRILL_MAP[b.drillId].category === 'fitness' ? 1 : 0;
+    return fa - fb;
+  });
+  if (main.length > 1) {
+    let hi = 0;
+    main.forEach((b, i) => {
+      if (DIFF_RANK[DRILL_MAP[b.drillId].difficulty] > DIFF_RANK[DRILL_MAP[main[hi].drillId].difficulty]) hi = i;
+    });
+    const [h] = main.splice(hi, 1);
+    main.push({ ...h, role: 'finisher' });
+  }
+  blocks.splice(0, blocks.length, ...warm, ...main);
 }
 
 /** Adjust sets (then work time) so the total lands close to the budget. */
 function fitToBudget(blocks: SessionBlock[], budget: number) {
-  const total = () => blocks.reduce((s, b) => s + blockSeconds(b), 0) + Math.max(0, blocks.length - 1) * 10;
+  if (!blocks.length) return;
+  const total = () => planSeconds({ blocks });
   let guard = 0;
   while (total() > budget && guard++ < 200) {
     const big = [...blocks].sort((a, b) => b.sets - a.sets)[0];
@@ -135,10 +170,44 @@ function fitToBudget(blocks: SessionBlock[], budget: number) {
   guard = 0;
   while (guard++ < 200) {
     const small = [...blocks].filter((b) => b.role !== 'warmup').sort((a, b) => a.sets - b.sets)[0] ?? blocks[0];
-    const added = small.workSeconds + small.restSeconds;
-    if (total() + added > budget) break;
+    if (total() + small.workSeconds + small.restSeconds > budget) break;
     small.sets += 1;
   }
+}
+
+/** Replace one block with the best other drill that fits (same category preferred). */
+export function swapBlock(plan: SessionPlan, index: number, maxDifficulty?: Difficulty): SessionPlan {
+  if (!plan.space || !plan.equipment) return plan;
+  const input: GeneratorInput = { space: plan.space, equipment: plan.equipment, minutes: plan.minutes, focus: plan.focus, challenge: plan.challenge, maxDifficulty };
+  const current = DRILL_MAP[plan.blocks[index].drillId];
+  const inPlan = new Set(plan.blocks.map((b) => b.drillId));
+  const rand = seededRandom(Date.now());
+  const candidates = allowedPool(input)
+    .filter((d) => !inPlan.has(d.id))
+    .map((d) => ({ d, s: scoreDrill(d, input, rand) + (d.category === current.category ? 8 : 0) }))
+    .sort((a, b) => b.s - a.s);
+  const next = candidates[0]?.d;
+  if (!next) return plan;
+  const blocks = plan.blocks.map((b) => ({ ...b }));
+  blocks[index] = { ...blocks[index], drillId: next.id, workSeconds: next.workSeconds, restSeconds: next.restSeconds };
+  fitToBudget(blocks, plan.minutes * 60);
+  return { ...plan, blocks };
+}
+
+/** Remove a block and re-spread the time over the rest. */
+export function removeBlock(plan: SessionPlan, index: number): SessionPlan {
+  if (plan.blocks.length <= 1) return plan;
+  const blocks = plan.blocks.filter((_, i) => i !== index).map((b) => ({ ...b }));
+  orderBlocks(blocks);
+  fitToBudget(blocks, plan.minutes * 60);
+  return { ...plan, blocks };
+}
+
+/** Whether there is any other fitting drill to swap in. */
+export function canSwap(plan: SessionPlan, maxDifficulty?: Difficulty): boolean {
+  if (!plan.space || !plan.equipment) return false;
+  const inPlan = new Set(plan.blocks.map((b) => b.drillId));
+  return allowedPool({ space: plan.space, equipment: plan.equipment, minutes: plan.minutes, challenge: plan.challenge, maxDifficulty }).some((d) => !inPlan.has(d.id));
 }
 
 /** One-drill plan for the "Train this drill" button. */

@@ -3,9 +3,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { cue } from '@/lib/feedback';
 import type { SessionPlan } from '@/lib/types';
 
-export type Phase = 'ready' | 'work' | 'rest' | 'transition' | 'done';
+export type Phase = 'ready' | 'prep' | 'work' | 'rest' | 'transition' | 'done';
 
 export const TRANSITION_MS = 10_000;
+/** "Get set" countdown before the first set, to get into position. */
+export const PREP_MS = 5_000;
 
 export interface WorkoutSnapshot {
   phase: Phase;
@@ -69,6 +71,8 @@ export function useWorkout(plan: SessionPlan | null, onFinish: (s: WorkoutSnapsh
       if (!plan) return;
       const block = plan.blocks[s.blockIdx];
       if (s.phase === 'ready') {
+        enter(s, 'prep', PREP_MS);
+      } else if (s.phase === 'prep') {
         enter(s, 'work', block.workSeconds * 1000);
       } else if (s.phase === 'work') {
         s.completed[s.blockIdx] = true;
@@ -175,7 +179,7 @@ export function useWorkout(plan: SessionPlan | null, onFinish: (s: WorkoutSnapsh
   const addRep = useCallback(
     (delta: number) => {
       const s = ref.current;
-      if (s.phase === 'done' || s.phase === 'ready') return;
+      if (s.phase === 'done' || s.phase === 'ready' || s.phase === 'prep') return;
       s.reps[s.blockIdx] = Math.max(0, (s.reps[s.blockIdx] ?? 0) + delta);
       if (delta > 0) cue('rep');
       render();

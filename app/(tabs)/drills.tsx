@@ -4,16 +4,17 @@ import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 
 import { DrillCard } from '@/components/DrillCard';
 import { Header, Screen } from '@/components/ui';
-import { CATEGORIES, COLORS } from '@/constants/options';
+import { CATEGORIES, COLORS, SKILLS } from '@/constants/options';
 import { DRILLS } from '@/data/drills';
 import { useAppState } from '@/hooks/useAppState';
 import { drillFits } from '@/lib/sessionGenerator';
-import type { CategoryId } from '@/lib/types';
+import type { CategoryId, SkillId } from '@/lib/types';
 
 export default function DrillLibrary() {
   const { progress, toggleFavorite, setup } = useAppState();
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<CategoryId | 'all'>('all');
+  const [skill, setSkill] = useState<SkillId | null>(null);
   const [savedOnly, setSavedOnly] = useState(false);
   const [fitsOnly, setFitsOnly] = useState(false);
 
@@ -22,11 +23,12 @@ export default function DrillLibrary() {
     return DRILLS.filter(
       (d) =>
         (category === 'all' || d.category === category) &&
+        (!skill || d.skills.includes(skill)) &&
         (!savedOnly || progress.favorites.includes(d.id)) &&
         (!fitsOnly || drillFits(d, setup.space, setup.equipment)) &&
-        (!q || `${d.name} ${d.summary} ${d.substitutionTip}`.toLowerCase().includes(q)),
+        (!q || `${d.name} ${d.summary} ${d.substitutionTip} ${d.skills.join(' ')}`.toLowerCase().includes(q)),
     );
-  }, [query, category, savedOnly, fitsOnly, progress.favorites, setup]);
+  }, [query, category, skill, savedOnly, fitsOnly, progress.favorites, setup]);
 
   return (
     <Screen>
@@ -53,6 +55,12 @@ export default function DrillLibrary() {
         <FilterChip label="All" on={category === 'all'} onPress={() => setCategory('all')} />
         {CATEGORIES.map((c) => (
           <FilterChip key={c.id} label={c.short} color={c.color} on={category === c.id} onPress={() => setCategory(c.id)} />
+        ))}
+      </ScrollView>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerClassName="gap-2">
+        <Text className="self-center text-xs font-semibold text-ink-soft">Skill:</Text>
+        {SKILLS.map((sk) => (
+          <FilterChip key={sk.id} label={sk.label} color={COLORS.sky} on={skill === sk.id} onPress={() => setSkill(skill === sk.id ? null : sk.id)} />
         ))}
       </ScrollView>
       <View className="flex-row flex-wrap gap-2">

@@ -1,4 +1,4 @@
-import type { CategoryId, Difficulty, EquipmentId, SizeClass, SpaceId } from '@/lib/types';
+import type { CategoryId, Challenge, Difficulty, EquipmentId, SizeClass, SkillId, SpaceId } from '@/lib/types';
 
 export const COLORS = {
   pitch: '#10B981',
@@ -58,3 +58,27 @@ export const SIZE_RANK: Record<SizeClass, number> = { hallway: 0, living: 1, dri
 export function categoryMeta(id: CategoryId) {
   return CATEGORIES.find((c) => c.id === id)!;
 }
+
+export const SKILLS: { id: SkillId; label: string; icon: string; blurb: string }[] = [
+  { id: 'first-touch', label: 'First Touch', icon: 'magnet-outline', blurb: 'Kill the ball and move it into space in one touch.' },
+  { id: 'juggling', label: 'Juggling & Aerial', icon: 'cloud-upload-outline', blurb: 'Soft feet for balls that drop from the sky.' },
+  { id: 'close-control', label: 'Close Control', icon: 'locate-outline', blurb: 'Keep the ball glued to your feet in tight spaces.' },
+  { id: 'turns', label: 'Turns & Moves', icon: 'sync-outline', blurb: 'Change direction and beat a defender.' },
+  { id: 'weak-foot', label: 'Weak Foot', icon: 'footsteps-outline', blurb: 'Become two-footed and impossible to predict.' },
+  { id: 'passing', label: 'Passing Accuracy', icon: 'paper-plane-outline', blurb: 'Pass firm, flat and on target.' },
+  { id: 'shooting', label: 'Shooting', icon: 'football-outline', blurb: 'Clean strikes, placed into the corners.' },
+  { id: 'scanning', label: 'Scanning (Head Up)', icon: 'eye-outline', blurb: 'Look up and see the game before the ball arrives.' },
+  { id: 'speed', label: 'Speed & Agility', icon: 'flash-outline', blurb: 'Quick feet and sharp changes of direction.' },
+  { id: 'balance', label: 'Balance & Strength', icon: 'body-outline', blurb: 'Stay on your feet and strike with power.' },
+  { id: 'defending', label: 'Defending', icon: 'shield-outline', blurb: 'Body shape, jockeying and recovery runs.' },
+];
+
+export function skillMeta(id: SkillId) {
+  return SKILLS.find((s) => s.id === id)!;
+}
+
+export const CHALLENGES: { id: Challenge; label: string; detail: string; icon: string }[] = [
+  { id: 'easy', label: 'Ease in', detail: 'Simpler drills', icon: 'leaf-outline' },
+  { id: 'balanced', label: 'Balanced', detail: 'Matches your level', icon: 'options-outline' },
+  { id: 'hard', label: 'Push me', detail: 'Harder drills', icon: 'rocket-outline' },
+];

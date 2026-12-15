@@ -5,15 +5,26 @@ import { TIERS } from '@/data/skillTree';
 import { computeStreaks, EMPTY_PROGRESS, localDate, sessionXp } from '@/lib/progress';
 import { uid } from '@/lib/random';
 import { KEYS, loadJSON, saveJSON } from '@/lib/storage';
-import type { CategoryId, EquipmentId, ProgressState, SessionLog, SessionPlan, SpaceId } from '@/lib/types';
+import { setSoundEnabled } from '@/lib/feedback';
+import { setVoiceEnabled } from '@/lib/voice';
+import type { CategoryId, Challenge, EquipmentId, ProgressState, SessionLog, SessionPlan, SkillId, SpaceId } from '@/lib/types';
 
 export interface SetupPrefs {
   space: SpaceId;
   equipment: EquipmentId[];
   minutes: number;
+  focus: SkillId[];
+  challenge: Challenge;
 }
 
-const DEFAULT_SETUP: SetupPrefs = { space: 'living', equipment: ['soft', 'markers'], minutes: 15 };
+export interface Settings {
+  sound: boolean;
+  voice: boolean;
+  seenIntro: boolean;
+}
+
+const DEFAULT_SETUP: SetupPrefs = { space: 'living', equipment: ['soft', 'markers'], minutes: 15, focus: [], challenge: 'balanced' };
+const DEFAULT_SETTINGS: Settings = { sound: true, voice: false, seenIntro: false };
 
 export interface CompletedSessionInput {
   plan: SessionPlan;
@@ -27,6 +38,8 @@ interface AppState {
   progress: ProgressState;
   setup: SetupPrefs;
   activePlan: SessionPlan | null;
+  settings: Settings;
+  setSettings: (patch: Partial<Settings>) => void;
   setSetup: (s: SetupPrefs) => void;
   startPlan: (p: SessionPlan) => void;
   clearPlan: () => void;
@@ -43,18 +56,26 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const [progress, setProgress] = useState<ProgressState>(EMPTY_PROGRESS);
   const [setup, setSetupState] = useState<SetupPrefs>(DEFAULT_SETUP);
   const [activePlan, setActivePlan] = useState<SessionPlan | null>(null);
+  const [settings, setSettingsState] = useState<Settings>(DEFAULT_SETTINGS);
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
   const progressRef = useRef(progress);
   progressRef.current = progress;
 
   useEffect(() => {
     let alive = true;
     (async () => {
-      const [p, s, a] = await Promise.all([
+      const [p, s, a, st] = await Promise.all([
         loadJSON<ProgressState>(KEYS.progress, EMPTY_PROGRESS),
         loadJSON<SetupPrefs>(KEYS.setup, DEFAULT_SETUP),
         loadJSON<SessionPlan | null>(KEYS.activePlan, null),
+        loadJSON<Settings>(KEYS.settings, DEFAULT_SETTINGS),
       ]);
       if (!alive) return;
+      const merged = { ...DEFAULT_SETTINGS, ...st };
+      setSettingsState(merged);
+      setSoundEnabled(merged.sound);
+      setVoiceEnabled(merged.voice);
       setProgress({ ...EMPTY_PROGRESS, ...p });
       setSetupState({ ...DEFAULT_SETUP, ...s });
       // Drop stale plans that reference drills removed in an update.
@@ -70,6 +91,15 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     progressRef.current = next;
     setProgress(next);
     void saveJSON(KEYS.progress, next);
+  }, []);
+
+  const setSettings = useCallback((patch: Partial<Settings>) => {
+    const next = { ...settingsRef.current, ...patch };
+    settingsRef.current = next;
+    setSettingsState(next);
+    setSoundEnabled(next.sound);
+    setVoiceEnabled(next.voice);
+    void saveJSON(KEYS.settings, next);
   }, []);
 
   const setSetup = useCallback((s: SetupPrefs) => {
@@ -134,8 +164,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const resetProgress = useCallback(() => commitProgress(EMPTY_PROGRESS), [commitProgress]);
 
   const value = useMemo<AppState>(
-    () => ({ ready, progress, setup, activePlan, setSetup, startPlan, clearPlan, toggleFavorite, completeChallenge, logSession, resetProgress }),
-    [ready, progress, setup, activePlan, setSetup, startPlan, clearPlan, toggleFavorite, completeChallenge, logSession, resetProgress],
+    () => ({ ready, progress, setup, activePlan, settings, setSettings, setSetup, startPlan, clearPlan, toggleFavorite, completeChallenge, logSession, resetProgress }),
+    [ready, progress, setup, activePlan, settings, setSettings, setSetup, startPlan, clearPlan, toggleFavorite, completeChallenge, logSession, resetProgress],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

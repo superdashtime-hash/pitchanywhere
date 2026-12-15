@@ -3,6 +3,20 @@ export type EquipmentId = 'ball' | 'soft' | 'markers' | 'wall' | 'none';
 export type CategoryId = 'touch' | 'dribbling' | 'passing' | 'shooting' | 'fitness';
 export type Difficulty = 'Beginner' | 'Intermediate' | 'Advanced';
 export type SizeClass = 'hallway' | 'living' | 'driveway' | 'park';
+export type SkillId =
+  | 'first-touch'
+  | 'juggling'
+  | 'close-control'
+  | 'turns'
+  | 'weak-foot'
+  | 'passing'
+  | 'shooting'
+  | 'scanning'
+  | 'speed'
+  | 'balance'
+  | 'defending';
+/** How hard the generator should push: set by the user or by post-session feedback. */
+export type Challenge = 'easy' | 'balanced' | 'hard';
 
 /** Coordinates live in a 100 x 60 diagram viewBox. */
 export type Point = [number, number];
@@ -26,6 +40,10 @@ export interface DiagramPath {
   kind: 'run' | 'ball';
   points: Point[];
   label?: string;
+  /** Animation step. Paths with the same step play together; steps play in order. Default 0. */
+  step?: number;
+  /** Lofted ball: rises and falls on each segment in the animation. */
+  air?: boolean;
 }
 
 export interface DrillDiagram {
@@ -62,7 +80,17 @@ export interface Drill {
   /** What the rep counter counts, e.g. "touches". */
   repLabel: string;
   diagram: DrillDiagram;
+  /** Skills this drill trains (used for skill focus, filters and skill meters). */
+  skills: SkillId[];
+  /** Why this drill matters in a real match. */
+  purpose: string;
+  /** Regression: how to make it easier. */
+  easier: string;
+  /** Progression: how to make it harder. */
+  harder: string;
 }
+
+export type BaseDrill = Omit<Drill, 'skills' | 'purpose' | 'easier' | 'harder'>;
 
 export interface SessionBlock {
   drillId: string;
@@ -79,6 +107,8 @@ export interface SessionPlan {
   space?: SpaceId;
   equipment?: EquipmentId[];
   minutes: number;
+  focus?: SkillId[];
+  challenge?: Challenge;
   blocks: SessionBlock[];
 }
 

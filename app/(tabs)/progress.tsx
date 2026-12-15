@@ -1,22 +1,27 @@
 import { Ionicons } from '@/components/Icon';
 import { useMemo, useState } from 'react';
+import { router } from 'expo-router';
 import { Pressable, Text, View } from 'react-native';
 
 import { Button, Card, Header, ProgressBar, Screen, SectionTitle, Stat, formatSeconds } from '@/components/ui';
-import { categoryMeta, COLORS } from '@/constants/options';
+import { categoryMeta, COLORS, skillMeta } from '@/constants/options';
 import { DRILL_MAP } from '@/data/drills';
 import { BADGES, TIERS } from '@/data/skillTree';
 import { useAppState } from '@/hooks/useAppState';
-import { computeStreaks, currentTier, earnedBadges, localDate, totals } from '@/lib/progress';
+import { computeStreaks, currentTier, earnedBadges, localDate, skillMeters, totals } from '@/lib/progress';
+import { FadeIn } from '@/components/anim';
+import type { IconName } from '@/components/ui';
 
 export default function Progress() {
-  const { progress, completeChallenge, resetProgress, ready } = useAppState();
+  const { progress, completeChallenge, resetProgress, ready, setup, setSetup } = useAppState();
   const [confirmReset, setConfirmReset] = useState(false);
 
   const t = useMemo(() => totals(progress), [progress]);
   const streaks = useMemo(() => computeStreaks(progress.sessions), [progress.sessions]);
   const tierInfo = useMemo(() => currentTier(progress), [progress]);
   const badges = useMemo(() => earnedBadges(progress), [progress]);
+  const meters = useMemo(() => skillMeters(progress), [progress]);
+  const weakest = useMemo(() => [...meters].sort((a, b) => a.points - b.points)[0], [meters]);
 
   // Last 28 days of activity (minutes per local day).
   // Date-dependent UI renders only on the client (static HTML was built on another day).
@@ -58,6 +63,37 @@ export default function Progress() {
             );
           })}
         </View>
+      </Card>
+
+      <Card className="gap-3">
+        <SectionTitle right={<Text className="text-xs text-ink-soft">Lv 0–5</Text>}>Your skills</SectionTitle>
+        {meters.map((m, i) => {
+          const meta = skillMeta(m.id);
+          return (
+            <FadeIn key={m.id} delay={i * 40}>
+              <View className="gap-1">
+                <View className="flex-row items-center gap-2">
+                  <Ionicons name={meta.icon as IconName} size={14} color={m.level > 0 ? COLORS.sky : COLORS.soft} />
+                  <Text className="flex-1 text-xs font-semibold text-slate-200">{meta.label}</Text>
+                  <Text className="text-[11px] font-bold text-sky-300">Lv {m.level}</Text>
+                </View>
+                <ProgressBar value={m.level >= 5 ? 1 : (m.level + m.toNext) / 5} color={COLORS.sky} />
+              </View>
+            </FadeIn>
+          );
+        })}
+        {weakest && (
+          <Button
+            label={`Train your weakest: ${skillMeta(weakest.id).label}`}
+            icon="fitness"
+            variant="secondary"
+            onPress={() => {
+              setSetup({ ...setup, focus: [weakest.id] });
+              router.navigate('/');
+            }}
+          />
+        )}
+        <Text className="text-[11px] text-ink-soft">Every completed drill adds a point to each skill it trains.</Text>
       </Card>
 
       {/* Skill progression tree */}

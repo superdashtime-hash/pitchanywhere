@@ -1,6 +1,7 @@
 import { Ionicons } from '@/components/Icon';
+import { usePressScale } from '@/components/anim';
 import type { ComponentProps, ReactNode } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Animated, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { COLORS, DIFFICULTY_COLORS } from '@/constants/options';
@@ -60,29 +61,36 @@ export function Chip({
   onPress: () => void;
   disabled?: boolean;
 }) {
+  const press = usePressScale(0.98);
   return (
-    <Pressable
-      accessibilityRole="checkbox"
-      accessibilityState={{ checked: selected, disabled }}
-      disabled={disabled}
-      onPress={onPress}
-      className={`flex-row items-center gap-3 rounded-xl border px-3 py-2.5 ${
-        selected ? 'border-pitch bg-pitch/15' : 'border-ink-line bg-ink-card'
-      } ${disabled ? 'opacity-40' : 'active:opacity-80'}`}
-    >
-      {icon ? <Ionicons name={icon} size={20} color={selected ? COLORS.pitch : COLORS.soft} /> : null}
-      <View className="flex-1">
-        <Text className={`text-sm font-semibold ${selected ? 'text-white' : 'text-slate-200'}`}>{label}</Text>
-        {detail ? <Text className="text-xs text-ink-soft">{detail}</Text> : null}
-      </View>
-      <Ionicons name={selected ? 'checkmark-circle' : 'ellipse-outline'} size={20} color={selected ? COLORS.pitch : COLORS.line} />
-    </Pressable>
+    <Animated.View style={press.style}>
+      <Pressable
+        {...press.handlers}
+        accessibilityRole="checkbox"
+        accessibilityState={{ checked: selected, disabled }}
+        disabled={disabled}
+        onPress={onPress}
+        className={`flex-row items-center gap-3 rounded-xl border px-3 py-2.5 ${
+          selected ? 'border-pitch bg-pitch/15' : 'border-ink-line bg-ink-card'
+        } ${disabled ? 'opacity-40' : 'active:opacity-80'}`}
+      >
+        {icon ? <Ionicons name={icon} size={20} color={selected ? COLORS.pitch : COLORS.soft} /> : null}
+        <View className="flex-1">
+          <Text className={`text-sm font-semibold ${selected ? 'text-white' : 'text-slate-200'}`}>{label}</Text>
+          {detail ? <Text className="text-xs text-ink-soft">{detail}</Text> : null}
+        </View>
+        <Ionicons name={selected ? 'checkmark-circle' : 'ellipse-outline'} size={20} color={selected ? COLORS.pitch : COLORS.line} />
+      </Pressable>
+    </Animated.View>
   );
 }
 
 export function Pill({ label, color = COLORS.soft, icon }: { label: string; color?: string; icon?: IconName }) {
   return (
-    <View className="flex-row items-center gap-1 self-start rounded-full px-2 py-0.5" style={{ backgroundColor: `${color}22`, borderColor: `${color}66`, borderWidth: 1 }}>
+    <View
+      className="flex-row items-center gap-1 self-start rounded-full px-2 py-0.5"
+      style={{ backgroundColor: `${color}22`, borderColor: `${color}66`, borderWidth: 1 }}
+    >
       {icon ? <Ionicons name={icon} size={11} color={color} /> : null}
       <Text className="text-[11px] font-semibold" style={{ color }}>
         {label}
@@ -118,16 +126,22 @@ export function Button({
   }[variant];
   const text = variant === 'primary' ? 'text-ink' : variant === 'danger' ? 'text-rose' : 'text-white';
   const iconColor = variant === 'primary' ? COLORS.ink : variant === 'danger' ? COLORS.rose : COLORS.white;
+  const press = usePressScale();
   return (
-    <Pressable
-      accessibilityRole="button"
-      disabled={disabled}
-      onPress={onPress}
-      className={`flex-row items-center justify-center gap-2 rounded-xl px-4 py-3.5 ${styles} ${disabled ? 'opacity-40' : 'active:opacity-80'} ${className}`}
-    >
-      {icon ? <Ionicons name={icon} size={18} color={iconColor} /> : null}
-      <Text className={`text-base font-bold ${text}`}>{label}</Text>
-    </Pressable>
+    <View className={className}>
+      <Animated.View style={press.style}>
+        <Pressable
+          {...press.handlers}
+          accessibilityRole="button"
+          disabled={disabled}
+          onPress={onPress}
+          className={`flex-row items-center justify-center gap-2 rounded-xl px-4 py-3.5 ${styles} ${disabled ? 'opacity-40' : 'active:opacity-80'}`}
+        >
+          {icon ? <Ionicons name={icon} size={18} color={iconColor} /> : null}
+          <Text className={`text-base font-bold ${text}`}>{label}</Text>
+        </Pressable>
+      </Animated.View>
+    </View>
   );
 }
 

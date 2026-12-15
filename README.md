@@ -11,10 +11,12 @@ One Expo Router + TypeScript codebase ships to:
 
 | Tab | What it does |
 | --- | --- |
-| **Quick Setup** | Pick your space (hallway → park, or wall access), toggle makeshift equipment, choose 5/15/30 min, then **Generate Session**. The generator only uses drills that fit that exact space and kit (e.g. no regulation-ball shooting indoors), rotates categories, adds a warm-up and finisher, and scales sets to land on your time. |
-| **Drills** | 18 drills across 5 categories, with search and filters (*Saved*, *Fits my setup*). Each drill has a difficulty badge, required space, a substitution tip, coaching cues, common mistakes and an **animated SVG diagram** (ball path, player run, tappable makeshift markers). |
-| **Train** | Big work/rest countdown ring, 3-2-1 cues (**expo-haptics** on Android, **Web Audio** beeps and vibration on the web), a tap-to-log rep counter, skip / next drill / end, and the screen kept awake while the timer runs. |
-| **Progress** | Day streak, XP, minutes, 4-week activity grid, a **skill tree** (Beginner → Street Baller → Sunday League → Academy Pro) that unlocks harder makeshift challenges and harder generated drills, and 10 badges. |
+| **Quick Setup** | Pick your space (hallway → park, or wall access), toggle makeshift equipment, **pick the skills you want to improve** (11 skills: weak foot, juggling, turns, scanning…), choose 5/15/30 min and *Ease in / Balanced / Push me*. The generator only uses drills that fit that exact space and kit, ranks them by your skill focus, keeps variety, adds a warm-up and finisher, and scales sets to your time. **Swap** or **remove** any drill in the plan. |
+| **Drills** | 18 drills, filterable by category, **skill**, saved, or what fits your setup. Each drill has a difficulty badge, required space, a substitution tip, **why it matters**, coaching cues, common mistakes, **make it easier / harder** versions, and an **animated SVG diagram** that plays step by step: the path draws itself, the ball rolls or lofts with a shadow, the player shows which way they face, plus speed (0.5×/1×/2×) and step captions. |
+| **Train** | A 5-second **Get Set** countdown, then a big work/rest ring that pulses in the last 3 seconds. **One focus cue per set** (they rotate), an optional **voice coach** that reads cues aloud (device text-to-speech), haptics on Android and Web Audio beeps on the web, a tap-to-log rep counter, the next drill's setup diagram during the transition, and the screen kept awake. After a session, rate it (*too easy / just right / too hard*) and the next generated session adapts. |
+| **Progress** | Day streak, XP, minutes, 4-week activity grid, **skill meters** (Lv 0–5 per skill) with a one-tap *train your weakest skill*, a **skill tree** (Beginner → Street Baller → Sunday League → Academy Pro) that unlocks harder makeshift challenges, and 10 badges. |
+
+New players get a short "How it works" card, and a banner lets you jump back into a loaded session. Motion respects the device's *reduce motion* setting.
 
 All data lives on the device (AsyncStorage, which is `localStorage` on the web), so the app works **offline** after the first load.
 
@@ -33,7 +35,8 @@ pitchanywhere/
 │   │   └── progress.tsx          # Streaks, XP, skill tree, badges
 │   └── drill/[id].tsx            # Drill detail (pre-rendered per drill for web)
 ├── components/
-│   ├── PitchDiagram.tsx          # Interactive / animated SVG pitch renderer
+│   ├── PitchDiagram.tsx          # Step-by-step animated SVG pitch renderer
+│   ├── anim.tsx                  # FadeIn / Pop / Pulse / press-scale motion helpers
 │   ├── DrillCard.tsx
 │   ├── Icon.tsx                  # Hydration-safe Ionicons wrapper for static web
 │   └── ui.tsx                    # Screen, Card, Chip, Button, Stat, Pill…
@@ -48,6 +51,7 @@ pitchanywhere/
 │   ├── sessionGenerator.ts       # Space/equipment filter + time-boxed builder
 │   ├── progress.ts               # Streaks, XP, tiers, badges
 │   ├── feedback.ts               # Haptics + Web Audio cues
+│   ├── voice.ts                  # Optional spoken voice coach (expo-speech)
 │   ├── storage.ts, random.ts, types.ts
 ├── assets/                       # App icon, adaptive icon layers, splash, favicon
 ├── store-assets/                 # 512² Play icon + 1024×500 feature graphic

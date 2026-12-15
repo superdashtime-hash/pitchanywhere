@@ -1,6 +1,7 @@
 import { BADGES, TIERS, type Tier } from '@/data/skillTree';
 import { DRILL_MAP } from '@/data/drills';
-import type { CategoryId, Difficulty, ProgressState, SessionLog } from '@/lib/types';
+import { SKILLS } from '@/constants/options';
+import type { CategoryId, Difficulty, ProgressState, SessionLog, SkillId } from '@/lib/types';
 
 export const EMPTY_PROGRESS: ProgressState = { version: 1, sessions: [], favorites: [], completedChallenges: [], bonusXp: 0 };
 
@@ -115,4 +116,27 @@ export function earnedBadges(p: ProgressState): Set<string> {
 
 export function badgeById(id: string) {
   return BADGES.find((b) => b.id === id);
+}
+
+/** Practice points per skill: +1 for every completed drill that trains it. */
+const SKILL_LEVELS = [0, 3, 8, 15, 25, 40];
+
+export interface SkillMeter {
+  id: SkillId;
+  points: number;
+  level: number; // 0..5
+  toNext: number; // 0..1 progress within the level
+}
+
+export function skillMeters(p: ProgressState): SkillMeter[] {
+  const pts = new Map<SkillId, number>();
+  for (const s of p.sessions) for (const id of s.drillIds) for (const sk of DRILL_MAP[id]?.skills ?? []) pts.set(sk, (pts.get(sk) ?? 0) + 1);
+  return SKILLS.map(({ id }) => {
+    const points = pts.get(id) ?? 0;
+    let level = 0;
+    while (level < SKILL_LEVELS.length - 1 && points >= SKILL_LEVELS[level + 1]) level++;
+    const lo = SKILL_LEVELS[level];
+    const hi = SKILL_LEVELS[level + 1];
+    return { id, points, level, toNext: hi === undefined ? 1 : (points - lo) / (hi - lo) };
+  });
 }
