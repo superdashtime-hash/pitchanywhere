@@ -149,6 +149,32 @@ export function untangle(frames: RawFrame[], aspect: number): RawFrame[] {
   return out;
 }
 
+/**
+ * As one leg passes the other, the model often puts both on the standing one for a moment. Per leg (0 left, 1 right): the
+ * pictures where it was only placed there because it couldn't be seen. That's the leg that was on the move.
+ */
+export function mergedLegs(frames: RawFrame[], aspect: number): [Set<number>, Set<number>] {
+  const out: [Set<number>, Set<number>] = [new Set(), new Set()];
+  const gap = (a: Landmark, b: Landmark) => Math.hypot((a.x - b.x) * aspect, a.y - b.y);
+  const together = frames.map((f) => {
+    const im = f.image!;
+    const torso = Math.max(0.05, gap(im[L.lShoulder], im[L.lHip]));
+    return gap(im[L.lKnee], im[L.rKnee]) < 0.2 * torso && gap(im[L.lAnkle], im[L.rAnkle]) < 0.45 * torso;
+  });
+  for (let a = 1; a < frames.length; a++) {
+    if (!together[a]) continue;
+    let b = a;
+    while (b + 1 < frames.length && together[b + 1]) b++;
+    // Longer than this they really are side by side, as in standing.
+    if (b + 1 < frames.length && frames[b + 1].t - frames[a - 1].t < 270) {
+      const [l, r] = [L.lAnkle, L.rAnkle].map((i) => gap(frames[a - 1].image![i], frames[b + 1].image![i]));
+      for (let i = a; i <= b; i++) out[l > r ? 0 : 1].add(i);
+    }
+    a = b;
+  }
+  return out;
+}
+
 interface Series {
   t: number[];
   v: number[];
@@ -331,9 +357,11 @@ export function buildClip(raw: RawFrame[], { aspect, body, standUntil = -Infinit
   const metre = smooth(ts, perMetre.map((p) => p.v), perMetre.map((p) => p.w), want, 0.005, 260);
 
   // Smooth every joint, in the picture and in the model's own 3D guess.
-  const curves = FROM_LANDMARK.map((ids) => {
+  const merged = mergedLegs(seen, aspect);
+  const curves = FROM_LANDMARK.map((ids, j) => {
     const pick = (f: RawFrame, k: 'image' | 'world', axis: 'x' | 'y' | 'z') => ids.reduce((s, i) => s + f[k]![i][axis], 0) / ids.length;
-    const w = seen.map((f) => Math.max(0.02, Math.min(...ids.map((i) => f.image![i].visibility ?? 1)) ** 2));
+    const guessed = j >= J.lKnee ? merged[(j - J.lKnee) % 2] : null;
+    const w = seen.map((f, n) => guessed?.has(n) ? 0.01 : Math.max(0.02, Math.min(...ids.map((i) => f.image![i].visibility ?? 1)) ** 2));
     const run = (k: 'image' | 'world', axis: 'x' | 'y' | 'z', tolerance: number) => smooth(ts, seen.map((f) => pick(f, k, axis)), w, want, tolerance, axis === 'z' ? WIDTH * 1.4 : WIDTH);
     return { ix: run('image', 'x', 0.004), iy: run('image', 'y', 0.004), wx: run('world', 'x', 0.012), wy: run('world', 'y', 0.012), wz: run('world', 'z', 0.02) };
   });

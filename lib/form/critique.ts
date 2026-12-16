@@ -191,7 +191,12 @@ function strike(b: Body, ctx: Context): Part {
   const p = c.body;
   const leg = legLength(c.lengths);
   // Only the swing forwards is a kick, not the leg coming back down.
-  const swing = (f: number, s: Side) => (dot(b.velocity(f, SIDES[s].ankle), b.facing(f)) > 0 ? b.speed(f, SIDES[s].ankle) : 0);
+  // And the ball is next to the standing foot, so while the foot is still well behind that it can't have hit anything.
+  const swing = (f: number, s: Side) => {
+    const fwd = b.facing(f);
+    const ahead = dot(take(b.at(f, SIDES[s].ankle), b.at(f, SIDES[other(s)].ankle)), fwd);
+    return ahead > -0.25 * leg && dot(b.velocity(f, SIDES[s].ankle), fwd) > 0 ? b.speed(f, SIDES[s].ankle) : 0;
+  };
   const top = (s: Side) => Math.max(...b.range(0, c.n - 1).map((f) => swing(f, s)));
   const fastest: Side = top('left') > top('right') ? 'left' : 'right';
   // Trust the player about which foot, unless the other one clearly did the kicking.
