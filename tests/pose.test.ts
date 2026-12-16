@@ -4,6 +4,7 @@ import { test } from 'node:test';
 
 import type { AnalyzerKind } from '@/data/cameraExercises';
 import { createAnalyzer } from '@/lib/pose/analyzers';
+import { cameraFit } from '@/lib/pose/geometry';
 import type { Landmark, PoseFrame } from '@/lib/pose/geometry';
 
 interface P { cx?: number; bend?: number; stance?: number; liftL?: number; liftR?: number; valgusL?: number; valgusR?: number; armSwing?: number; torsoScale?: number; hipTilt?: number }
@@ -103,4 +104,10 @@ test('asks the player to step into frame when nobody is visible', () => {
   for (let t = 0; t < 2000; t += 33) last = an.update(null, t);
   assert.equal(last?.cue?.id, 'out-of-frame');
   assert.equal(an.summary().reps, 0);
+});
+
+test('camera fills the screen only when head and feet stay visible', () => {
+  assert.equal(cameraFit(3 / 4, 9 / 19.5), 'cover'); // portrait phone: trims the sides a little
+  assert.equal(cameraFit(4 / 3, 16 / 9), 'contain'); // laptop: filling would cut off head and feet
+  assert.equal(cameraFit(4 / 3, 9 / 19.5), 'contain'); // landscape camera on an upright phone: too much lost
 });

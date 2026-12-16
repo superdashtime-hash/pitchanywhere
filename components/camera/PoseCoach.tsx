@@ -43,17 +43,17 @@ export function PoseCoach({ exercise, onFinish, onCancel }: PoseCoachProps) {
 
   if (permission === 'denied') {
     return (
-      <View className="gap-3 rounded-2xl border border-rose bg-ink-card p-4">
+      <View className="m-4 gap-3 rounded-2xl border border-rose bg-ink-card p-4">
         <Ionicons name="videocam-off" size={28} color={COLORS.rose} />
         <Text className="text-sm leading-5 text-white">Camera permission is off. Enable it for PitchAnywhere in Android Settings → Apps → PitchAnywhere → Permissions.</Text>
         <Button label="Back" variant="secondary" onPress={onCancel} />
       </View>
     );
   }
-  if (permission === 'pending') return <View style={{ height: 420 }} />;
+  if (permission === 'pending') return <View className="flex-1" />;
 
   return (
-    <View style={{ height: 640 }} className="overflow-hidden rounded-2xl border border-ink-line">
+    <View className="flex-1">
       <WebView
         source={{ uri: `${WEB_APP_URL}/camera/${exercise.id}?embed=1` }}
         onMessage={onMessage}

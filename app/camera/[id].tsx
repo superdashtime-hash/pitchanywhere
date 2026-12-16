@@ -1,6 +1,7 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Platform, Pressable, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { FadeIn, Pop } from '@/components/anim';
 import { PoseCoach } from '@/components/camera/PoseCoach';
@@ -11,6 +12,7 @@ import { COLORS, skillMeta } from '@/constants/options';
 import { CAMERA_EXERCISES, CAMERA_MAP, ISSUE_ADVICE } from '@/data/cameraExercises';
 import { DRILL_MAP } from '@/data/drills';
 import { useAppState } from '@/hooks/useAppState';
+import { enterFullscreen } from '@/lib/fullscreen';
 import type { AnalyzerSummary } from '@/lib/pose/analyzers';
 import { formCheckXp, localDate } from '@/lib/progress';
 import { uid } from '@/lib/random';
@@ -92,7 +94,22 @@ export default function CameraCheck() {
     setStage('intro');
   };
 
+  const start = () => {
+    enterFullscreen();
+    setStage('live');
+  };
+
   const back = () => (router.canGoBack() ? router.back() : router.replace('/coach'));
+
+  // The camera fills the whole screen: no header, no scrolling.
+  if (stage === 'live') {
+    return (
+      <SafeAreaView edges={['top', 'bottom']} className="flex-1 bg-black">
+        <Stack.Screen options={{ title: exercise.name, headerShown: false }} />
+        <PoseCoach key={attempt} exercise={exercise} onFinish={onFinish} onCancel={onCancel} />
+      </SafeAreaView>
+    );
+  }
 
   return (
     <Screen>
@@ -140,11 +157,9 @@ export default function CameraCheck() {
             <Text className="text-sm leading-5 text-slate-200">{exercise.scoring}</Text>
             <Text className="text-xs text-ink-soft">🔒 Video is analysed on this device and never uploaded or saved. The first run downloads the pose model (~6 MB).</Text>
           </Card>
-          <Button label="Start camera check" icon="videocam" onPress={() => setStage('live')} />
+          <Button label="Start camera check" icon="videocam" onPress={start} />
         </>
       )}
-
-      {stage === 'live' && <PoseCoach key={attempt} exercise={exercise} onFinish={onFinish} onCancel={onCancel} />}
 
       {stage === 'result' && embed && (
         <Card className="items-center gap-2">
@@ -218,7 +233,7 @@ export default function CameraCheck() {
               variant="secondary"
               onPress={() => {
                 setAttempt((a) => a + 1);
-                setStage('live');
+                start();
               }}
             />
             <Button className="flex-1" label="Done" icon="checkmark" onPress={back} />

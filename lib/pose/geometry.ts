@@ -103,3 +103,12 @@ export class Window {
     this.items = [];
   }
 }
+
+/**
+ * How to fit the camera picture on screen. Filling it is nicer, but only when that trims
+ * a bit off the sides: head and feet must stay visible, so otherwise show the whole picture.
+ */
+export function cameraFit(videoAspect: number, screenAspect: number): 'cover' | 'contain' {
+  const sideCrop = 1 - screenAspect / videoAspect;
+  return sideCrop >= 0 && sideCrop <= 0.45 ? 'cover' : 'contain';
+}
