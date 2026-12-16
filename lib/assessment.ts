@@ -55,6 +55,20 @@ export function rating(score: number): string {
   return score >= 85 ? 'Excellent' : score >= 70 ? 'Strong' : score >= 50 ? 'Getting there' : 'Focus area';
 }
 
+/** Average change over the checks both assessments have, so a partial one compares fairly. Null when they share none. */
+export function overallChange(r: AssessmentReport, previous?: AssessmentReport): number | null {
+  const diffs = r.checks.flatMap((c) => {
+    const old = previous?.checks.find((p) => p.exerciseId === c.exerciseId);
+    return old ? [c.score - old.score] : [];
+  });
+  return diffs.length ? Math.round(diffs.reduce((a, b) => a + b, 0) / diffs.length) : null;
+}
+
+/** One good check is not an excellent player: only a full assessment earns an overall rating. */
+export function overallRating(r: AssessmentReport): string {
+  return r.checks.length < ASSESSMENT_CHECKS.length ? `${r.checks.length} of ${ASSESSMENT_CHECKS.length} checks` : rating(r.overall);
+}
+
 /** Skills to train next, from the two weakest checks. */
 export function weakSkills(r: AssessmentReport): SkillId[] {
   return [...new Set(r.checks.slice(0, 2).flatMap((c) => CAMERA_MAP[c.exerciseId].skills))];

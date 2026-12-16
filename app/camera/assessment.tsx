@@ -10,7 +10,7 @@ import { COLORS } from '@/constants/options';
 import { CAMERA_MAP, ISSUE_ADVICE } from '@/data/cameraExercises';
 import { DRILL_MAP } from '@/data/drills';
 import { useAppState } from '@/hooks/useAppState';
-import { ASSESSMENT_CHECKS, assessmentReports, ballSkillTests, rating, weakSkills, type AssessmentReport } from '@/lib/assessment';
+import { ASSESSMENT_CHECKS, assessmentReports, ballSkillTests, overallChange, overallRating, rating, weakSkills, type AssessmentReport } from '@/lib/assessment';
 import { unlockAudio } from '@/lib/feedback';
 import { enterFullscreen } from '@/lib/fullscreen';
 import { SKILL_TESTS } from '@/lib/improvement';
@@ -24,8 +24,8 @@ const STEPS: RunStep[] = ASSESSMENT_CHECKS.map(({ id, seconds }) => {
   return { id, title: e.name, how: e.brief, kind: id, countsReps: id !== 'plank', repLabel: e.repLabel, seconds };
 });
 
-/** Too little in view, or nothing counted, is not a score of zero: the camera may simply have missed it. */
-const scored = (r: RunResult) => r.summary.trackedMs >= 5000 && r.summary.score > 0;
+/** Nothing counted is not a score of zero, because the camera may have missed it. Poor form that was counted is. */
+const scored = (r: RunResult) => r.summary.trackedMs >= 5000 && (r.summary.reps > 0 || r.summary.score > 0);
 
 const scoreColor = (s: number) => (s >= 70 ? COLORS.pitch : s >= 50 ? COLORS.amber : COLORS.rose);
 
@@ -156,7 +156,7 @@ export default function FullAssessment() {
 function Report({ report, previous, onTrain }: { report: AssessmentReport; previous?: AssessmentReport; onTrain: () => void }) {
   const fixes = report.checks.filter((c) => c.issues.length > 0).slice(0, 3);
   const best = report.checks[report.checks.length - 1];
-  const diff = previous ? report.overall - previous.overall : null;
+  const diff = overallChange(report, previous);
   return (
     <>
       <Card className="items-center gap-1">
@@ -164,12 +164,12 @@ function Report({ report, previous, onTrain }: { report: AssessmentReport; previ
         <Text className="text-6xl font-black" style={{ color: scoreColor(report.overall) }}>
           {report.overall}%
         </Text>
-        <Text className="text-base font-bold text-white">{rating(report.overall)}</Text>
+        <Text className="text-base font-bold text-white">{overallRating(report)}</Text>
         {diff !== null && <Text className="text-xs text-ink-soft">{diff === 0 ? 'Same as last time' : `${diff > 0 ? '+' : '−'}${Math.abs(diff)} since ${previous!.date}`}</Text>}
         {report.checks.length > 1 && <Text className="text-center text-xs text-ink-soft">Strongest: {CAMERA_MAP[best.exerciseId].area}</Text>}
         {report.checks.length < ASSESSMENT_CHECKS.length && (
           <Text className="text-center text-xs text-amber">
-            Based on {report.checks.length} of {ASSESSMENT_CHECKS.length} checks. The others were skipped, or the camera couldn’t count any clean reps.
+            Based on {report.checks.length} of {ASSESSMENT_CHECKS.length} checks. The others were skipped, or the camera couldn’t count anything.
           </Text>
         )}
       </Card>

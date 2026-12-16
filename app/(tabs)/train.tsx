@@ -96,7 +96,7 @@ export default function Train() {
       const forms = activePlan.blocks.flatMap((b, i) => {
         const { kind, countsReps } = trackingFor(b.drillId);
         const result = combineSets(sets.filter((x) => x.blockIdx === i).map((x) => x.summary));
-        if (!CAMERA_MAP[kind] || result.trackedMs < 5000 || result.score === 0) return [];
+        if (!CAMERA_MAP[kind] || result.trackedMs < 5000 || (result.reps === 0 && result.score === 0)) return [];
         // The same movement as a camera form check, so it counts as one.
         if (countsReps) {
           const day = trainer.regimen?.days.find((d) => d.id === activePlan.regimenDayId);

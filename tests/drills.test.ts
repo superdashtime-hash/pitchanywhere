@@ -6,7 +6,7 @@ import { SKILLS, SPACES } from '@/constants/options';
 import { CAMERA_EXERCISES, CAMERA_MAP, ISSUE_ADVICE } from '@/data/cameraExercises';
 import { DRILL_MAP, DRILLS } from '@/data/drills';
 import { TIERS } from '@/data/skillTree';
-import { ASSESSMENT_CHECKS, assessmentReports, ballSkillTests, weakSkills } from '@/lib/assessment';
+import { ASSESSMENT_CHECKS, assessmentReports, ballSkillTests, overallChange, overallRating, weakSkills } from '@/lib/assessment';
 import { SKILL_TESTS } from '@/lib/improvement';
 import { CUE_TEXT } from '@/lib/pose/analyzers';
 import { challengeTracking, testTracking, trackingFor } from '@/lib/pose/workout';
@@ -53,6 +53,10 @@ test('assessment report groups its checks, weakest first', () => {
   assert.equal(first.overall, 60);
   assert.equal(second.overall, 65);
   assert.deepEqual(second.checks.map((c) => c.id), ['2', '1']);
+  // Only squats are in both, and neither run was complete.
+  assert.equal(overallChange(second, first), 30);
+  assert.equal(overallChange(first), null);
+  assert.equal(overallRating(second), '2 of 8 checks');
   assert.deepEqual(weakSkills(second), ['balance']);
   assert.deepEqual(ballSkillTests({ space: 'living', equipment: ['soft'] }).map((t) => t.id), ['juggles', 'weak-juggles']);
   assert.deepEqual(ballSkillTests({ space: 'living', equipment: ['none'] }), []);
