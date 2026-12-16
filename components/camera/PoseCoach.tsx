@@ -1,10 +1,10 @@
-import Constants from 'expo-constants';
 import { Text, View } from 'react-native';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 
 import { Ionicons } from '@/components/Icon';
 import { Button } from '@/components/ui';
 import { COLORS } from '@/constants/options';
+import { WEB_APP_URL } from '@/lib/cast/url';
 
 import type { EmbedResultMessage, PoseCoachProps } from './types';
 import { useCameraPermission } from './useCameraPermission';
@@ -14,8 +14,6 @@ import { useCameraPermission } from './useCameraPermission';
  * coach as the website, hosted in a WebView (video still never leaves the device:
  * the page only downloads the model). The page posts its result back here.
  */
-export const WEB_APP_URL: string = (Constants.expoConfig?.extra as { webAppUrl?: string } | undefined)?.webAppUrl ?? 'https://superdashtime-hash.github.io/pitchanywhere';
-
 export function PoseCoach({ exercise, onFinish, onCancel }: PoseCoachProps) {
   const permission = useCameraPermission();
 

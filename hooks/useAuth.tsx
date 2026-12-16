@@ -2,8 +2,10 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { User } from 'firebase/auth';
 
 import { useAppState } from '@/hooks/useAppState';
+import { clearCode } from '@/lib/cast/cloud';
 import { deleteCloudData, knownIds, mergeData, pullCloud, pushCloud } from '@/lib/cloudSync';
 import { authErrorMessage, isFirebaseConfigured, loadFirebase } from '@/lib/firebase';
+import { KEYS, loadJSON } from '@/lib/storage';
 
 export type SyncStatus = 'off' | 'syncing' | 'synced' | 'error';
 
@@ -182,6 +184,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const current = fb.auth.currentUser;
       if (!current?.email) throw new Error('Not signed in.');
       await reauthenticateWithCredential(current, EmailAuthProvider.credential(current.email, password));
+      // Usually gone already; it stays behind when the app was closed while showing on a TV.
+      const tv = await loadJSON(KEYS.tvCode, '');
+      if (tv) await clearCode(tv).catch(() => {});
       await deleteCloudData(fb, current.uid);
       mergedFor.current = null;
       await deleteUser(current);

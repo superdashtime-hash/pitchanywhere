@@ -3,12 +3,14 @@ import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { Pressable, Text, View } from 'react-native';
 
 import { equipmentSummary } from '@/components/DrillCard';
+import { CastButton } from '@/components/cast/CastButton';
 import { PitchDiagram } from '@/components/PitchDiagram';
 import type { IconName } from '@/components/ui';
 import { Button, Card, DifficultyBadge, Pill, Screen, formatSeconds } from '@/components/ui';
 import { categoryMeta, COLORS, SIZE_LABEL, skillMeta } from '@/constants/options';
 import { DRILLS, getDrill } from '@/data/drills';
 import { useAppState } from '@/hooks/useAppState';
+import { useCastView } from '@/hooks/useCast';
 import { singleDrillPlan } from '@/lib/sessionGenerator';
 
 /** Pre-render one HTML page per drill for the static GitHub Pages export. */
@@ -20,6 +22,13 @@ export default function DrillDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const drill = getDrill(id);
   const { progress, toggleFavorite, startPlan } = useAppState();
+
+  useCastView(
+    drill
+      ? { kind: 'drill', title: drill.name, eyebrow: categoryMeta(drill.category).label, drillId: drill.id, lines: drill.cues.map((c, i) => `${i + 1}. ${c}`), cue: { text: drill.substitutionTip } }
+      : null,
+    1,
+  );
 
   if (!drill) {
     return (
@@ -40,6 +49,11 @@ export default function DrillDetail() {
       <Stack.Screen
         options={{
           title: drill.name,
+          headerRight: () => (
+            <View className="pr-3">
+              <CastButton />
+            </View>
+          ),
           // Deep links (e.g. a shared GitHub Pages URL) have no history: fall back to the library.
           headerLeft: () => (
             <Pressable

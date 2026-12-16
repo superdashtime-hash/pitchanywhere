@@ -3,6 +3,8 @@ import { Text, useWindowDimensions, View } from 'react-native';
 
 import { Button, formatSeconds } from '@/components/ui';
 import { COLORS } from '@/constants/options';
+import { useCastView } from '@/hooks/useCast';
+import { ballStats } from '@/lib/cast/ball';
 import { cue as beep } from '@/lib/feedback';
 import type { AnalyzerSummary, FrameResult } from '@/lib/pose/analyzers';
 import { followsBall, type Tracking } from '@/lib/pose/workout';
@@ -110,6 +112,40 @@ export function CameraRun({ steps, onDone, onClose }: { steps: RunStep[]; onDone
     return () => clearInterval(id);
   }, [running]);
 
+  const isLive = phase === 'live';
+  const frame = isLive && live?.key === key ? live.frame : null;
+  const holds = step.kind === 'plank' || step.kind === 'single-leg-balance';
+  const shown = step.seconds === null ? Math.floor(elapsed / 1000) : Math.max(0, Math.ceil(step.seconds - elapsed / 1000));
+  const score =
+    step.kind === 'juggling'
+      ? { value: frame?.ball?.streak ?? 0, label: step.goal ? `in a row · goal ${step.goal}` : 'in a row' }
+      : step.kind === 'touches'
+        ? { value: frame?.ball?.touches ?? 0, label: 'touches' }
+        : step.countsReps
+          ? { value: frame?.reps ?? 0, label: step.goal ? `of ${step.goal} ${step.repLabel}` : step.repLabel }
+          : holds
+            ? { value: `${Math.floor((frame?.holdMs ?? 0) / 1000)}s`, label: 'hold' }
+            : null;
+
+  const toFix = frame?.cue && frame.cue.kind !== 'good' ? frame.cue.text : undefined;
+  const total = isLive ? (step.seconds ?? 0) * 1000 : WALK_BACK_MS;
+  useCastView(
+    status === 'ready'
+      ? {
+          kind: 'live',
+          title: step.title,
+          eyebrow: steps.length > 1 ? `${idx + 1} of ${steps.length}` : undefined,
+          phase: isLive ? 'GO' : 'GET SET',
+          tone: isLive ? 'go' : 'wait',
+          clock: isLive && step.seconds === null ? { ms: elapsed, running, up: true } : { ms: Math.max(0, total - elapsed), running, total },
+          big: isLive && score ? { value: String(score.value), label: score.label } : undefined,
+          stats: ballStats(frame?.ball, step.kind === 'juggling'),
+          cue: { text: toFix ?? step.how, fix: Boolean(toFix) },
+        }
+      : null,
+    3,
+  );
+
   if (status === 'error') {
     return (
       <CameraModal onClose={onClose}>
@@ -117,11 +153,6 @@ export function CameraRun({ steps, onDone, onClose }: { steps: RunStep[]; onDone
       </CameraModal>
     );
   }
-
-  const isLive = phase === 'live';
-  const frame = isLive && live?.key === key ? live.frame : null;
-  const holds = step.kind === 'plank' || step.kind === 'single-leg-balance';
-  const shown = step.seconds === null ? Math.floor(elapsed / 1000) : Math.max(0, Math.ceil(step.seconds - elapsed / 1000));
 
   const onFrame = (f: FrameResult, value: AnalyzerSummary, k: string) => {
     if (k !== key || phase !== 'live') return;
@@ -161,17 +192,7 @@ export function CameraRun({ steps, onDone, onClose }: { steps: RunStep[]; onDone
         ) : isLive ? (
           <View pointerEvents="none" className="absolute inset-x-3 top-3 gap-2">
             <View className="flex-row items-start justify-between">
-              {step.kind === 'juggling' ? (
-                <Tile value={frame?.ball?.streak ?? 0} label={step.goal ? `in a row · goal ${step.goal}` : 'in a row'} />
-              ) : step.kind === 'touches' ? (
-                <Tile value={frame?.ball?.touches ?? 0} label="touches" />
-              ) : step.countsReps ? (
-                <Tile value={frame?.reps ?? 0} label={step.goal ? `of ${step.goal} ${step.repLabel}` : step.repLabel} />
-              ) : holds ? (
-                <Tile value={`${Math.floor((frame?.holdMs ?? 0) / 1000)}s`} label="hold" />
-              ) : (
-                <View />
-              )}
+              {score ? <Tile value={score.value} label={score.label} /> : <View />}
               <Tile value={formatSeconds(shown)} label={step.seconds === null ? 'time' : 'left'} color={step.seconds !== null && shown <= 3 ? COLORS.amber : COLORS.white} />
             </View>
             <CueBar title={step.title} cue={frame?.cue} fallback={step.how} />

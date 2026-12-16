@@ -1,9 +1,10 @@
 import { useEffect, useRef } from 'react';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 
+import { WEB_APP_URL } from '@/lib/cast/url';
+
 import { COLORS } from '@/constants/options';
 
-import { WEB_APP_URL } from './PoseCoach';
 import type { LiveCameraMessage, LiveCameraProps } from './types';
 import { useCameraPermission } from './useCameraPermission';
 

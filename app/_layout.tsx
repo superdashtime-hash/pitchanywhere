@@ -7,6 +7,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { COLORS } from '@/constants/options';
 import { AppStateProvider } from '@/hooks/useAppState';
 import { AuthProvider } from '@/hooks/useAuth';
+import { CastProvider } from '@/hooks/useCast';
 
 const theme = {
   ...DarkTheme,
@@ -19,6 +20,7 @@ export default function RootLayout() {
       <ThemeProvider value={theme}>
         <AppStateProvider>
           <AuthProvider>
+          <CastProvider>
           <StatusBar style="light" />
           <Stack screenOptions={{ headerStyle: { backgroundColor: COLORS.ink }, headerTintColor: COLORS.white, contentStyle: { backgroundColor: COLORS.ink } }}>
             <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
@@ -27,6 +29,7 @@ export default function RootLayout() {
             <Stack.Screen name="account" options={{ title: 'Account & sync', headerBackTitle: 'Back' }} />
             <Stack.Screen name="+not-found" options={{ title: 'Not found' }} />
           </Stack>
+          </CastProvider>
           </AuthProvider>
         </AppStateProvider>
       </ThemeProvider>

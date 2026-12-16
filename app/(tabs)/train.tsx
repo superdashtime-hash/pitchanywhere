@@ -5,6 +5,7 @@ import { Platform, Pressable, Text, View } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 
 import { FadeIn, Pop, Pulse } from '@/components/anim';
+import { CastButton } from '@/components/cast/CastButton';
 import { TouchMap } from '@/components/camera/TouchMap';
 import { WorkoutCamera } from '@/components/camera/WorkoutCamera';
 import { Ionicons } from '@/components/Icon';
@@ -15,10 +16,12 @@ import { CAMERA_MAP, ISSUE_ADVICE } from '@/data/cameraExercises';
 import { DRILL_MAP } from '@/data/drills';
 import { TIERS } from '@/data/skillTree';
 import { useAppState } from '@/hooks/useAppState';
+import { useCastView } from '@/hooks/useCast';
 import { useWorkout, type Phase, type WorkoutSnapshot } from '@/hooks/useWorkout';
+import { workoutView } from '@/lib/cast/workout';
 import { unlockAudio } from '@/lib/feedback';
 import { enterFullscreen } from '@/lib/fullscreen';
-import type { AnalyzerSummary } from '@/lib/pose/analyzers';
+import type { AnalyzerSummary, FrameResult } from '@/lib/pose/analyzers';
 import { combineSets, followsBall, trackingFor } from '@/lib/pose/workout';
 import { badgeById, currentTier, earnedBadges, localDate } from '@/lib/progress';
 import { uid } from '@/lib/random';
@@ -70,6 +73,7 @@ export default function Train() {
   const [showDiagram, setShowDiagram] = useState(false);
 
   const [camera, setCamera] = useState(false);
+  const [onCamera, setOnCamera] = useState<{ key: string; frame: FrameResult } | null>(null);
   const cameraSession = useRef(0);
   const cameraSets = useRef(new Map<string, { blockIdx: number; summary: AnalyzerSummary }>());
   useEffect(() => cameraSets.current.clear(), [activePlan]);
@@ -145,8 +149,16 @@ export default function Train() {
 
   useEffect(() => stopVoice, []);
 
+  useCastView(
+    activePlan ? workoutView(activePlan, state, camera ? onCamera : null, summary?.log ?? null) : null,
+    2,
+    // Looking something up during a workout shouldn't take it off the TV.
+    state.phase !== 'ready' && state.phase !== 'done',
+  );
+
   const voiceToggle = (
     <View className="flex-row gap-2">
+      <CastButton />
       <IconToggle
         on={settings.voice}
         icon={settings.voice ? 'mic' : 'mic-off'}
@@ -170,6 +182,9 @@ export default function Train() {
   if (!activePlan || !block || !drill) {
     return (
       <Screen>
+        <View className="flex-row justify-end">
+          <CastButton />
+        </View>
         <Header eyebrow="Train" title="No session loaded" subtitle="Generate a session in Quick Setup, pick a drill from the library, or start a no-equipment footwork blast right now." />
         <Button label="Build a session" icon="flash" onPress={() => router.navigate('/')} />
         <Button label="Browse drills" icon="library" variant="secondary" onPress={() => router.navigate('/drills')} />
@@ -348,6 +363,7 @@ export default function Train() {
     // Hold the timer while the camera starts; it carries on by itself.
     if (state.running) w.pause();
     cameraSession.current += 1;
+    setOnCamera(null);
     setCamera(true);
   };
 
@@ -357,6 +373,7 @@ export default function Train() {
         w={w}
         plan={activePlan}
         session={cameraSession.current}
+        onLive={setOnCamera}
         onSummary={(blockIdx, key, result) => cameraSets.current.set(key, { blockIdx, summary: result })}
         onClose={() => setCamera(false)}
       />

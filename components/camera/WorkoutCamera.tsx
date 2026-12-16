@@ -20,6 +20,7 @@ export function WorkoutCamera({
   plan,
   session,
   onSummary,
+  onLive,
   onClose,
 }: {
   w: ReturnType<typeof useWorkout>;
@@ -27,6 +28,8 @@ export function WorkoutCamera({
   /** Changes each time the camera is opened, so reopening mid-set keeps the earlier score. */
   session: number;
   onSummary: (blockIdx: number, setKey: string, summary: AnalyzerSummary) => void;
+  /** The latest reading with its set ("block-set"), for the TV. */
+  onLive: (live: { key: string; frame: FrameResult }) => void;
   onClose: () => void;
 }) {
   const { state } = w;
@@ -68,6 +71,7 @@ export function WorkoutCamera({
 
   const onFrame = (f: FrameResult, summary: AnalyzerSummary, key: string) => {
     setLive({ key, frame: f });
+    onLive({ key: key.split('-').slice(0, 2).join('-'), frame: f });
     onSummary(Number(key.split('-')[0]), key, summary);
     // Give the spoken drill cue time to finish, then only speak up when something new needs fixing.
     const now = Date.now();

@@ -19,6 +19,8 @@ One Expo Router + TypeScript codebase ships to:
 
 **Camera form coach** (`/camera/<exercise>`): Quick Feet Taps, High Knees, Skater Hops, Jump & Land, Defensive Stance & Shuffle, Squat Strength, Single-Leg Balance and Plank Hold. `/camera/assessment` runs all eight back to back, adds ball skill scores and reports strengths and fixes. **Every workout, skill test and challenge also has a full-screen camera mode**; for drills with a ball it also **tracks the ball**: an on-device object detector plus learned colour, touches found from sudden changes in its flight, and a map of what each touch was made with (foot surface, shin, knee, thigh, chest, shoulder, head), aerial streaks and left/right balance (`lib/ball/`). Tap the ball on screen to teach it socks or any odd ball. MediaPipe Pose runs **on the device** (video is never uploaded); the app counts reps, scores form, speaks one fix at a time ("bend your knees", "knee caving in", "hips are dropping") and ends with a score, comparison with your last try, and the top pointers linked to drills that fix them. On Android the same coach runs inside a WebView of the hosted page.
 
+**Show on a TV** (`/tv`): the TV button sends the drill, timer, cues and live rep/touch count to a big screen; the phone stays the remote and the camera. Three ways: the browser's own casting (Presentation API: Chromecast and plugged-in screens from Chrome or Edge), a second window on a computer, or **any device with a web browser**: open `/tv` there and enter its 6-character code on the phone (needs an account; uses `casts/{code}` in Firestore). Only what is on the screen is sent, never video. See `lib/cast/`.
+
 **Accounts & cloud sync (optional, Firebase):** email/password sign-up, sign-in, password reset and account deletion. Workouts, form checks, the coach program and settings sync to Firestore and merge across devices. Without Firebase settings the app runs fully offline and the account screen says so.
 
 New players get a short "How it works" card, and a banner lets you jump back into a loaded session. Motion respects the device's *reduce motion* setting.
@@ -111,7 +113,7 @@ On a phone, run `npx expo start` and scan the QR code with Expo Go (every native
 1. Go to the [Firebase console](https://console.firebase.google.com), **Add project** (Analytics is not needed).
 2. **Build → Authentication → Get started → Sign-in method → Email/Password → Enable.**
 3. **Build → Firestore Database → Create database** (production mode, any region).
-4. **Firestore → Rules:** paste the contents of [`firestore.rules`](firestore.rules) and **Publish** (or run `npx firebase-tools deploy --only firestore:rules --project <id>`). They let each person read and write only their own `users/{uid}` data.
+4. **Firestore → Rules:** paste the contents of [`firestore.rules`](firestore.rules) and **Publish** (or run `npx firebase-tools deploy --only firestore:rules --project <id>`). They let each person read and write only their own `users/{uid}` data, and let a TV watch the one `casts/{code}` document that matches its code. **Publish them again whenever this file changes.**
 5. **Project settings → General → Your apps → Web (`</>`)**, register an app and copy the `firebaseConfig` values.
 6. **Authentication → Settings → Authorized domains:** add `<your-user>.github.io`.
 7. In GitHub: **Settings → Secrets and variables → Actions → Variables → New repository variable**, add each of:

@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// PitchAnywhere: every signed-in user can read and write only their own data.
+// PitchAnywhere: every signed-in user can read and write only their own training data.
 service cloud.firestore {
   match /databases/{database}/documents {
     match /users/{uid} {
@@ -14,6 +14,26 @@ service cloud.firestore {
           && sub in ['sessions', 'formChecks']
           && request.resource.data.id == docId;
       }
+    }
+
+    // Showing a workout on a TV. The TV isn't signed in: it watches the one document named by the code on its screen.
+    // Codes can't be listed, and the document says what is on the TV (drill, timer, count), not who it is.
+    match /casts/{code} {
+      function mine() {
+        return request.auth != null
+          && code.matches('^[A-HJ-NP-Z2-9]{6}$')
+          && request.resource.data.keys().hasOnly(['owner', 'at', 'message'])
+          && request.resource.data.owner == request.auth.uid
+          && request.resource.data.at == request.time
+          && request.resource.data.message is string
+          && request.resource.data.message.size() < 6000;
+      }
+      allow get: if true;
+      allow create: if mine();
+      // A TV someone left connected can be taken over after two hours.
+      allow update: if mine()
+        && (resource.data.owner == request.auth.uid || resource.data.at < request.time - duration.value(2, 'h'));
+      allow delete: if request.auth != null && resource.data.owner == request.auth.uid;
     }
   }
 }
