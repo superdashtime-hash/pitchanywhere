@@ -82,3 +82,6 @@ export const CHALLENGES: { id: Challenge; label: string; detail: string; icon: s
   { id: 'balanced', label: 'Balanced', detail: 'Matches your level', icon: 'options-outline' },
   { id: 'hard', label: 'Push me', detail: 'Harder drills', icon: 'rocket-outline' },
 ];
+
+/** Most goals a player can pick. The shortest program (2 days × 4 weeks) still gives each one a main day. */
+export const MAX_GOALS = 8;

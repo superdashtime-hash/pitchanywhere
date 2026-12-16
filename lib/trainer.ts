@@ -47,7 +47,8 @@ export function focusSkills(a: Assessment): SkillId[] {
       out.push(s);
     }
   }
-  return out.slice(0, 5);
+  // Never drop a goal the player chose; otherwise keep the focus tight.
+  return out.slice(0, Math.max(5, a.goals.length));
 }
 
 /** Personal, rule-based coaching pointers from the questionnaire. */

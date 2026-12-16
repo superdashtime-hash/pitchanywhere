@@ -4,7 +4,7 @@ import { Pressable, Text, TextInput, View } from 'react-native';
 import { FadeIn } from '@/components/anim';
 import { Ionicons } from '@/components/Icon';
 import { Button, ProgressBar, type IconName } from '@/components/ui';
-import { COLORS, EQUIPMENT, SKILLS, SPACES } from '@/constants/options';
+import { COLORS, EQUIPMENT, MAX_GOALS, SKILLS, SPACES } from '@/constants/options';
 import { skillPossible } from '@/lib/trainer';
 import type { Assessment, EquipmentId } from '@/lib/types';
 
@@ -147,13 +147,13 @@ export function Quiz({
     },
     {
       q: 'What do you most want to improve?',
-      help: 'Pick up to 3.',
+      help: `Pick up to ${MAX_GOALS}. Your top picks come first in the plan.`,
       valid: d.goals.length > 0,
       body: (
         <View className="flex-row flex-wrap gap-2">
           {SKILLS.map((s) => {
             const on = d.goals.includes(s.id);
-            const full = d.goals.length >= 3 && !on;
+            const full = d.goals.length >= MAX_GOALS && !on;
             return (
               <Pressable
                 key={s.id}

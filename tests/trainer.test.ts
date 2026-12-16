@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { EQUIPMENT, SKILLS, SPACES } from '@/constants/options';
+import { EQUIPMENT, MAX_GOALS, SKILLS, SPACES } from '@/constants/options';
 import { CAMERA_MAP } from '@/data/cameraExercises';
 import { DRILL_MAP } from '@/data/drills';
 import { planSeconds } from '@/lib/sessionGenerator';
@@ -34,7 +34,7 @@ test('builds a 4-week program with the right number of days', () => {
   assert.ok(r.pointers.length >= 3);
 });
 
-test('focus includes goals and is capped at 5', () => {
+test('focus includes goals and is capped at 5 when few goals are picked', () => {
   const f = focusSkills({ ...base, goals: ['shooting', 'passing', 'turns'], weakFoot: 1, juggles: '0-5', fitness: 'low' });
   assert.ok(f.includes('shooting'));
   assert.ok(f.length <= 5);
@@ -82,4 +82,11 @@ test('programs and pointers only use kit the user has', () => {
 test('the first pointer is capitalised with or without a name', () => {
   assert.match(pointersFor(base)[0], /^You’re starting/);
   assert.match(pointersFor(base, 'Sam')[0], /^Sam, you’re starting/);
+});
+
+test('every chosen goal leads at least one day, even in the shortest program', () => {
+  const goals = SKILLS.slice(0, MAX_GOALS).map((s) => s.id);
+  const r = generateRegimen({ ...base, goals, daysPerWeek: 2 }, undefined, 1);
+  assert.deepEqual(r.focusSkills, goals);
+  for (const g of goals) assert.ok(r.days.some((d) => d.focus[0] === g), `no day led by ${g}`);
 });

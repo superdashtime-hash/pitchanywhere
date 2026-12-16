@@ -230,7 +230,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       const regimen = newProgram || !t.regimen ? generateRegimen(a, profile.name) : t.regimen;
       commitTrainer({ profile, regimen });
       // Align Quick Setup with the user's usual space and kit.
-      setSetup({ ...setupRef.current, space: a.space, equipment: a.equipment, minutes: a.minutes, focus: a.goals.slice(0, 3) });
+      setSetup({ ...setupRef.current, space: a.space, equipment: a.equipment, minutes: a.minutes, focus: a.goals });
     },
     [commitTrainer, setSetup],
   );
