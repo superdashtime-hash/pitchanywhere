@@ -171,6 +171,18 @@ export interface TrainerProfile {
   name?: string;
   /** First assessment is the baseline; later ones are re-assessments. */
   assessments: Assessment[];
+  /** Scores from the skill tests (see lib/improvement.ts). */
+  tests?: SkillTestResult[];
+}
+
+export interface SkillTestResult {
+  id: string;
+  testId: string;
+  value: number;
+  takenAt: number;
+  regimenId: string;
+  /** Program week it was taken in; weeks + 1 = after the last workout. */
+  week: number;
 }
 
 export interface RegimenDay {

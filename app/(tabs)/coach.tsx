@@ -4,6 +4,7 @@ import { Pressable, Text, View } from 'react-native';
 
 import { FadeIn } from '@/components/anim';
 import { Quiz } from '@/components/coach/Quiz';
+import { ImprovementCard, TestRunner } from '@/components/coach/SkillTests';
 import { AccountButton } from '@/components/AccountButton';
 import { Ionicons } from '@/components/Icon';
 import { Button, Card, Chip, Header, Pill, ProgressBar, Screen, SectionTitle, formatSeconds, type IconName } from '@/components/ui';
@@ -12,6 +13,7 @@ import { CAMERA_EXERCISES, CAMERA_MAP } from '@/data/cameraExercises';
 import { DRILL_MAP } from '@/data/drills';
 import { useAppState } from '@/hooks/useAppState';
 import { useAuth } from '@/hooks/useAuth';
+import { checkStyle, testStatus, testsFor } from '@/lib/improvement';
 import { planSeconds } from '@/lib/sessionGenerator';
 import { assessmentChanges, levelName, levelScore, minWeeks, nextDay, planFor, regimenProgress } from '@/lib/trainer';
 import type { Regimen, RegimenDay, SessionPlan } from '@/lib/types';
@@ -19,9 +21,10 @@ import type { Regimen, RegimenDay, SessionPlan } from '@/lib/types';
 const CHALLENGE_LABEL = { easy: 'Ease in', balanced: 'Balanced', hard: 'Push' } as const;
 
 export default function Coach() {
-  const { trainer, saveAssessment, changeProgramLength, startPlan, progress, resetTrainer, ready } = useAppState();
+  const { trainer, saveAssessment, changeProgramLength, saveTests, startPlan, progress, resetTrainer, ready } = useAppState();
   const [quiz, setQuiz] = useState<'none' | 'first' | 'retake'>('none');
   const [selected, setSelected] = useState<string | null>(null);
+  const [testing, setTesting] = useState(false);
   const [block, setBlock] = useState<number | null>(null);
   const [editLength, setEditLength] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
@@ -67,17 +70,39 @@ export default function Coach() {
         ) : (
           <Quiz
             retake={retake}
+            programDone={!today}
             initial={retake && latest ? { ...latest, weeks: regimen?.weeks ?? latest.weeks ?? 4 } : undefined}
             initialName={profile?.name}
             onCancel={profile ? () => setQuiz('none') : () => setQuiz('none')}
             onDone={(a, name, newProgram) => {
               saveAssessment(a, name, newProgram);
+              if (!newProgram && a.weeks) changeProgramLength(a.weeks);
               setSelected(null);
               setBlock(null);
               setQuiz('none');
             }}
           />
         )}
+      </Screen>
+    );
+  }
+
+  if (testing && latest) {
+    // Long programs pair the tests with the full check-in, except on day one when it was just answered.
+    const review = checkStyle(regimen.weeks).fullCheckIn && !testStatus(regimen, profile.tests).first && testStatus(regimen, profile.tests).due;
+    const previous = new Map((profile.tests ?? []).map((t) => [t.testId, t.value]));
+    return (
+      <Screen>
+        <TestRunner
+          tests={testsFor(regimen.weeks, regimen.assessment ?? latest)}
+          previous={previous}
+          onCancel={() => setTesting(false)}
+          onDone={(scores) => {
+            saveTests(scores);
+            setTesting(false);
+            if (review && scores.length > 0) setQuiz('retake');
+          }}
+        />
       </Screen>
     );
   }
@@ -147,7 +172,7 @@ export default function Coach() {
           <Card className="items-center gap-2 border-pitch">
             <Ionicons name="trophy" size={36} color={COLORS.amber} />
             <Text className="text-lg font-black text-white">Program complete! 🎉</Text>
-            <Text className="text-center text-sm text-slate-300">Take a check-in to see how far you’ve come and build your next program, or make this one longer above.</Text>
+            <Text className="text-center text-sm text-slate-300">Take your final tests below, then check in to build your next program, or make this one longer above.</Text>
             <Button label="Check in & build next program" icon="sparkles" onPress={() => setQuiz('retake')} />
           </Card>
         </FadeIn>
@@ -157,6 +182,8 @@ export default function Coach() {
           router.navigate('/train');
         }} />
       )}
+
+      <ImprovementCard regimen={regimen} results={profile.tests} formChecks={progress.formChecks} onTest={() => setTesting(true)} />
 
       {/* Calendar */}
       <Card className="gap-2">
@@ -252,7 +279,7 @@ export default function Coach() {
           ))
         ) : (
           <Text className="text-sm text-ink-soft">
-            {profile.assessments.length > 1 ? 'No changes in your self-tests yet. Keep going!' : 'Check in at the end of each week to track your juggling, weak foot and fitness.'}
+            {profile.assessments.length > 1 ? 'No changes in your self-tests yet. Keep going!' : 'A check-in compares your level now with when you started. It suits longer programs best, because levels take time to change.'}
           </Text>
         )}
         <Button label="Check in (retake assessment)" icon="clipboard" variant="secondary" onPress={() => setQuiz('retake')} />

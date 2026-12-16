@@ -76,3 +76,14 @@ test('a length change on one device is not undone by another', () => {
   assert.equal(m.trainer.regimen?.weeks, 104);
   assert.equal(m.trainer.regimen?.days[0].completedAt, 100);
 });
+
+test('skill test scores from two devices are combined', () => {
+  const r = generateRegimen(a, undefined, 7);
+  const score = (id: string, takenAt: number) => ({ id, testId: 'juggles', value: 5, takenAt, regimenId: r.id, week: 1 });
+  const m = mergeData(local({ trainer: { profile: { assessments: [a], tests: [score('x', 2)] }, regimen: r } }), {
+    doc: { schema: 1, updatedAt: 1, setup: local().setup, settings: local().settings, trainer: { profile: { assessments: [a, a], tests: [score('x', 2), score('y', 1)] }, regimen: r }, favorites: [], completedChallenges: [] },
+    sessions: [], formChecks: [],
+  });
+  assert.deepEqual(m.trainer.profile?.tests?.map((t) => t.id), ['y', 'x']);
+  assert.equal(m.trainer.profile?.assessments.length, 2);
+});

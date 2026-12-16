@@ -6,6 +6,7 @@ import { uid } from '@/lib/random';
 import { KEYS, loadJSON, saveJSON } from '@/lib/storage';
 import { setSoundEnabled } from '@/lib/feedback';
 import { setVoiceEnabled } from '@/lib/voice';
+import { currentWeek } from '@/lib/improvement';
 import { generateRegimen, resizeRegimen } from '@/lib/trainer';
 import type { Assessment, CategoryId, Challenge, EquipmentId, FormCheckLog, ProgressState, Regimen, SessionLog, SessionPlan, SkillId, SpaceId, TrainerProfile } from '@/lib/types';
 
@@ -67,6 +68,8 @@ interface AppState {
   saveAssessment: (a: Assessment, name: string | undefined, newProgram: boolean) => void;
   /** Make the current program longer or shorter, keeping finished days. */
   changeProgramLength: (weeks: number) => void;
+  /** Save skill test scores against the current program week. */
+  saveTests: (scores: { testId: string; value: number }[]) => void;
   resetTrainer: () => void;
   logFormCheck: (log: FormCheckLog) => void;
   /** Bumps on every change to synced data (cloud sync watches it). */
@@ -228,7 +231,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const saveAssessment = useCallback(
     (a: Assessment, name: string | undefined, newProgram: boolean) => {
       const t = trainerRef.current;
-      const profile: TrainerProfile = { name: name?.trim() || t.profile?.name, assessments: [...(t.profile?.assessments ?? []), a] };
+      const profile: TrainerProfile = { ...t.profile, name: name?.trim() || t.profile?.name, assessments: [...(t.profile?.assessments ?? []), a] };
       const regimen = newProgram || !t.regimen ? generateRegimen(a, profile.name) : t.regimen;
       commitTrainer({ profile, regimen });
       // Align Quick Setup with the user's usual space and kit.
@@ -242,6 +245,16 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       const t = trainerRef.current;
       const latest = t.profile?.assessments[t.profile.assessments.length - 1];
       if (t.regimen && latest) commitTrainer({ ...t, regimen: resizeRegimen(t.regimen, weeks, latest) });
+    },
+    [commitTrainer],
+  );
+
+  const saveTests = useCallback(
+    (scores: { testId: string; value: number }[]) => {
+      const t = trainerRef.current;
+      if (!t.regimen || !t.profile || scores.length === 0) return;
+      const at = { takenAt: Date.now(), regimenId: t.regimen.id, week: currentWeek(t.regimen) };
+      commitTrainer({ ...t, profile: { ...t.profile, tests: [...(t.profile.tests ?? []), ...scores.map((s) => ({ id: uid('test'), ...s, ...at }))] } });
     },
     [commitTrainer],
   );
@@ -290,11 +303,11 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const value = useMemo<AppState>(
     () => ({
       ready, progress, setup, activePlan, settings, setSettings, setSetup, startPlan, clearPlan, toggleFavorite, completeChallenge, logSession, resetProgress,
-      trainer, saveAssessment, changeProgramLength, resetTrainer, logFormCheck, dataVersion, exportData, importData,
+      trainer, saveAssessment, changeProgramLength, saveTests, resetTrainer, logFormCheck, dataVersion, exportData, importData,
     }),
     [
       ready, progress, setup, activePlan, settings, setSettings, setSetup, startPlan, clearPlan, toggleFavorite, completeChallenge, logSession, resetProgress,
-      trainer, saveAssessment, changeProgramLength, resetTrainer, logFormCheck, dataVersion, exportData, importData,
+      trainer, saveAssessment, changeProgramLength, saveTests, resetTrainer, logFormCheck, dataVersion, exportData, importData,
     ],
   );
 

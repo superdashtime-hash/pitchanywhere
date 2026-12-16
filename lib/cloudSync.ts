@@ -57,7 +57,9 @@ export function mergeTrainer(local: TrainerState, cloud: TrainerState | undefine
   const stamp = (t: TrainerState) => t.regimen?.updatedAt ?? t.regimen?.createdAt ?? 0;
   const localNewer = stamp(local) >= stamp(cloud);
   const [a, b] = localNewer ? [local, cloud] : [cloud, local];
-  const profile = local.profile.assessments.length >= cloud.profile.assessments.length ? local.profile : cloud.profile;
+  const longer = local.profile.assessments.length >= cloud.profile.assessments.length ? local.profile : cloud.profile;
+  const tests = new Map([...(cloud.profile.tests ?? []), ...(local.profile.tests ?? [])].map((x) => [x.id, x]));
+  const profile = tests.size > 0 ? { ...longer, tests: [...tests.values()].sort((x, y) => x.takenAt - y.takenAt) } : longer;
   return { profile, regimen: a.regimen ? mergeRegimen(a.regimen, b.regimen) : b.regimen };
 }
 

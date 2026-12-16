@@ -5,6 +5,7 @@ import { FadeIn } from '@/components/anim';
 import { Ionicons } from '@/components/Icon';
 import { Button, ProgressBar, type IconName } from '@/components/ui';
 import { COLORS, EQUIPMENT, MAX_GOALS, PROGRAM_LENGTHS, SKILLS, SPACES } from '@/constants/options';
+import { checkStyle } from '@/lib/improvement';
 import { skillPossible } from '@/lib/trainer';
 import type { Assessment, EquipmentId } from '@/lib/types';
 
@@ -24,6 +25,8 @@ const DEFAULT: Draft = {
   equipment: ['soft', 'markers'],
   weeks: 4,
 };
+
+const CHECKED = { weekly: 'weekly tests', fortnightly: 'tests every 2 weeks', monthly: 'monthly tests', seasonal: '12-week reviews' } as const;
 
 interface Option<T> {
   value: T;
@@ -62,19 +65,22 @@ export function Quiz({
   initial,
   initialName,
   retake,
+  programDone = false,
   onDone,
   onCancel,
 }: {
   initial?: Partial<Draft>;
   initialName?: string;
   retake: boolean;
+  /** Mid-program check-ins keep the current program unless the player ticks the box. */
+  programDone?: boolean;
   onDone: (a: Assessment, name: string | undefined, newProgram: boolean) => void;
   onCancel?: () => void;
 }) {
   const [d, setD] = useState<Draft>({ ...DEFAULT, ...initial });
   const [name, setName] = useState(initialName ?? '');
   const [step, setStep] = useState(0);
-  const [newProgram, setNewProgram] = useState(true);
+  const [newProgram, setNewProgram] = useState(programDone);
   const set = (patch: Partial<Draft>) => setD((x) => ({ ...x, ...patch }));
 
   const toggleEq = (id: EquipmentId) => {
@@ -255,7 +261,7 @@ export function Quiz({
     {
       q: 'How long should your program be?',
       help: 'You can change this any time without losing progress.',
-      body: <Choice value={d.weeks ?? 4} onChange={(weeks) => set({ weeks })} options={PROGRAM_LENGTHS.map((l) => ({ value: l.weeks, label: l.label, detail: l.detail }))} />,
+      body: <Choice value={d.weeks ?? 4} onChange={(weeks) => set({ weeks })} options={PROGRAM_LENGTHS.map((l) => ({ value: l.weeks, label: l.label, detail: `${l.detail} · ${CHECKED[checkStyle(l.weeks).id]}` }))} />,
     },
     {
       q: 'Where will you usually train?',
@@ -327,7 +333,7 @@ export function Quiz({
           className="flex-row items-center gap-3 rounded-xl border border-ink-line bg-ink-card p-3"
         >
           <Ionicons name={newProgram ? 'checkbox' : 'square-outline'} size={20} color={newProgram ? COLORS.pitch : COLORS.soft} />
-          <Text className="flex-1 text-sm text-white">Build a fresh program from these answers</Text>
+          <Text className="flex-1 text-sm text-white">Build a fresh program from these answers (starts again at week 1)</Text>
         </Pressable>
       )}
       <View className="flex-row gap-2">
