@@ -163,6 +163,8 @@ export interface Assessment {
   minutes: number;
   space: SpaceId;
   equipment: EquipmentId[];
+  /** Program length. Missing on answers saved before this was a choice (= 4). */
+  weeks?: number;
 }
 
 export interface TrainerProfile {
@@ -173,12 +175,13 @@ export interface TrainerProfile {
 
 export interface RegimenDay {
   id: string;
-  week: number; // 1..4
+  week: number; // 1..weeks
   day: number; // 1..daysPerWeek
   theme: string;
   focus: SkillId[];
   challenge: Challenge;
-  plan: SessionPlan;
+  /** Only on programs saved by older versions; use planFor() to get a day's workout. */
+  plan?: SessionPlan;
   /** Optional camera form check to do on this day. */
   cameraExerciseId?: string;
   completedAt?: number;
@@ -188,6 +191,11 @@ export interface RegimenDay {
 export interface Regimen {
   id: string;
   createdAt: number;
+  /** Last time the length changed, so the newest version wins when devices sync. */
+  updatedAt?: number;
+  /** What the workouts are built from. Missing on programs saved by older versions. */
+  seed?: number;
+  assessment?: Assessment;
   weeks: number;
   daysPerWeek: number;
   days: RegimenDay[];

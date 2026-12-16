@@ -6,7 +6,7 @@ import { uid } from '@/lib/random';
 import { KEYS, loadJSON, saveJSON } from '@/lib/storage';
 import { setSoundEnabled } from '@/lib/feedback';
 import { setVoiceEnabled } from '@/lib/voice';
-import { generateRegimen } from '@/lib/trainer';
+import { generateRegimen, resizeRegimen } from '@/lib/trainer';
 import type { Assessment, CategoryId, Challenge, EquipmentId, FormCheckLog, ProgressState, Regimen, SessionLog, SessionPlan, SkillId, SpaceId, TrainerProfile } from '@/lib/types';
 
 export interface SetupPrefs {
@@ -63,8 +63,10 @@ interface AppState {
   logSession: (input: CompletedSessionInput) => SessionLog;
   resetProgress: () => void;
   trainer: TrainerState;
-  /** Save quiz answers. First time (or newProgram) builds a fresh 4-week program. */
+  /** Save quiz answers. First time (or newProgram) builds a fresh program. */
   saveAssessment: (a: Assessment, name: string | undefined, newProgram: boolean) => void;
+  /** Make the current program longer or shorter, keeping finished days. */
+  changeProgramLength: (weeks: number) => void;
   resetTrainer: () => void;
   logFormCheck: (log: FormCheckLog) => void;
   /** Bumps on every change to synced data (cloud sync watches it). */
@@ -235,6 +237,15 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     [commitTrainer, setSetup],
   );
 
+  const changeProgramLength = useCallback(
+    (weeks: number) => {
+      const t = trainerRef.current;
+      const latest = t.profile?.assessments[t.profile.assessments.length - 1];
+      if (t.regimen && latest) commitTrainer({ ...t, regimen: resizeRegimen(t.regimen, weeks, latest) });
+    },
+    [commitTrainer],
+  );
+
   const resetTrainer = useCallback(() => commitTrainer(EMPTY_TRAINER), [commitTrainer]);
 
   const logFormCheck = useCallback(
@@ -279,11 +290,11 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const value = useMemo<AppState>(
     () => ({
       ready, progress, setup, activePlan, settings, setSettings, setSetup, startPlan, clearPlan, toggleFavorite, completeChallenge, logSession, resetProgress,
-      trainer, saveAssessment, resetTrainer, logFormCheck, dataVersion, exportData, importData,
+      trainer, saveAssessment, changeProgramLength, resetTrainer, logFormCheck, dataVersion, exportData, importData,
     }),
     [
       ready, progress, setup, activePlan, settings, setSettings, setSetup, startPlan, clearPlan, toggleFavorite, completeChallenge, logSession, resetProgress,
-      trainer, saveAssessment, resetTrainer, logFormCheck, dataVersion, exportData, importData,
+      trainer, saveAssessment, changeProgramLength, resetTrainer, logFormCheck, dataVersion, exportData, importData,
     ],
   );
 

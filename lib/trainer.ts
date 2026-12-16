@@ -3,7 +3,7 @@ import { DRILL_MAP } from '@/data/drills';
 import { seededRandom, uid } from '@/lib/random';
 import { generateSession, fittingDrills, kitFor } from '@/lib/sessionGenerator';
 import { SKILLS } from '@/constants/options';
-import type { Assessment, Challenge, Difficulty, JuggleBand, Regimen, RegimenDay, SkillId } from '@/lib/types';
+import type { Assessment, Challenge, Difficulty, JuggleBand, Regimen, RegimenDay, SessionPlan, SkillId } from '@/lib/types';
 
 export const JUGGLE_LABEL: Record<JuggleBand, string> = { '0-5': '0–5', '6-20': '6–20', '21-50': '21–50', '50+': '50+' };
 const JUGGLE_RANK: Record<JuggleBand, number> = { '0-5': 0, '6-20': 1, '21-50': 2, '50+': 3 };
@@ -82,18 +82,28 @@ export function pointersFor(a: Assessment, name?: string): string[] {
   return p;
 }
 
-function challengeFor(a: Assessment, week: number): Challenge {
+/** Long programs get harder: one level up for every 12 weeks of training. */
+function levelAt(a: Assessment, week: number): number {
+  return Math.min(10, levelScore(a) + Math.floor((week - 1) / 12));
+}
+
+/** Programs run in 4-week blocks (see WEEK_THEMES). Returns 0..3; the last week is always the test week. */
+function phaseOf(week: number, weeks: number): number {
+  return week === weeks ? 3 : (week - 1) % 4;
+}
+
+function challengeFor(a: Assessment, week: number, weeks: number): Challenge {
   const careful = a.age === 'u12' || a.age === '35plus';
-  const lvl = levelScore(a);
-  if (week === 1) return lvl >= 7 ? 'balanced' : 'easy';
-  if (week === 2) return 'balanced';
-  if (week === 3) return careful ? 'balanced' : 'hard';
+  const lvl = levelAt(a, week);
+  const phase = phaseOf(week, weeks);
+  if (phase === 0) return lvl >= 7 ? 'balanced' : 'easy';
+  if (phase === 1) return 'balanced';
+  if (phase === 2) return careful ? 'balanced' : 'hard';
   return lvl >= 4 && !careful ? 'hard' : 'balanced';
 }
 
-function maxDifficulty(a: Assessment): Difficulty {
-  const lvl = levelScore(a);
-  return lvl <= 2 ? 'Intermediate' : 'Advanced';
+function maxDifficulty(a: Assessment, week: number): Difficulty {
+  return levelAt(a, week) <= 2 ? 'Intermediate' : 'Advanced';
 }
 
 /** Pick a camera exercise that suits the user's focus (balance/speed/defending), rotating weekly. */
@@ -102,54 +112,86 @@ function cameraFor(focus: SkillId[], week: number): string {
   return ranked[(week - 1) % ranked.length].id;
 }
 
-/** Builds a 4-week progressive program from an assessment. */
-export function generateRegimen(a: Assessment, name?: string, seed = Date.now()): Regimen {
+/**
+ * The schedule, without the workouts: a 4-year program has over 1,000 days, and storing every
+ * workout would not fit in one Firestore document (1 MB). planFor() rebuilds them from the seed.
+ */
+function buildDays(regimenId: string, a: Assessment, seed: number, weeks: number): RegimenDay[] {
   const rand = seededRandom(seed);
   const focus = focusSkills(a);
   const days: RegimenDay[] = [];
-  // 30-minute users ease in with 15-minute sessions in week 1.
-  const minutesByWeek = (w: number) => (a.minutes === 30 && w === 1 ? 15 : a.minutes);
-  for (let week = 1; week <= 4; week++) {
+  for (let week = 1; week <= weeks; week++) {
     for (let day = 1; day <= a.daysPerWeek; day++) {
       const i = (week - 1) * a.daysPerWeek + (day - 1);
       // Each day: one primary focus (rotating) plus a secondary.
       const primary = focus[i % focus.length];
       const secondary = focus[(i + 1 + Math.floor(rand() * Math.max(1, focus.length - 1))) % focus.length];
-      const dayFocus = [...new Set([primary, secondary])];
-      const challenge = challengeFor(a, week);
-      const plan = generateSession({
-        space: a.space,
-        equipment: a.equipment,
-        minutes: minutesByWeek(week),
-        focus: dayFocus,
-        challenge,
-        maxDifficulty: maxDifficulty(a),
-        seed: seed + i * 7919,
-      });
-      const id = uid('rday');
-      plan.title = `Week ${week} · Day ${day}: ${WEEK_THEMES[week - 1]}`;
-      plan.regimenDayId = id;
       days.push({
-        id,
+        id: `${regimenId}-${week}-${day}`,
         week,
         day,
-        theme: WEEK_THEMES[week - 1],
-        focus: dayFocus,
-        challenge,
-        plan,
+        theme: WEEK_THEMES[phaseOf(week, weeks)],
+        focus: [...new Set([primary, secondary])],
+        challenge: challengeFor(a, week, weeks),
         cameraExerciseId: day === 1 ? cameraFor(focus, week) : undefined,
       });
     }
   }
+  return days;
+}
+
+/** The workout for one day of a program. The same day always gives the same drills. */
+export function planFor(r: Regimen, d: RegimenDay): SessionPlan {
+  if (d.plan) return d.plan;
+  const a = r.assessment;
+  if (!a) throw new Error('Program has no answers to build workouts from');
+  const i = (d.week - 1) * r.daysPerWeek + (d.day - 1);
+  const plan = generateSession({
+    space: a.space,
+    equipment: a.equipment,
+    // 30-minute users ease in with 15-minute sessions in week 1.
+    minutes: a.minutes === 30 && d.week === 1 ? 15 : a.minutes,
+    focus: d.focus,
+    challenge: d.challenge,
+    maxDifficulty: maxDifficulty(a, d.week),
+    seed: (r.seed ?? r.createdAt) + i * 7919,
+  });
+  return { ...plan, title: `Week ${d.week} · Day ${d.day}: ${d.theme}`, regimenDayId: d.id };
+}
+
+/** Builds a progressive program (4 weeks to 4 years) from an assessment. */
+export function generateRegimen(a: Assessment, name?: string, seed = Date.now()): Regimen {
+  const id = uid('regimen');
+  const weeks = a.weeks ?? 4;
   return {
-    id: uid('regimen'),
+    id,
     createdAt: Date.now(),
-    weeks: 4,
+    seed,
+    assessment: a,
+    weeks,
     daysPerWeek: a.daysPerWeek,
-    days,
+    days: buildDays(id, a, seed, weeks),
     pointers: pointersFor(a, name),
-    focusSkills: focus,
+    focusSkills: focusSkills(a),
   };
+}
+
+/** Shortest length that keeps every finished day. */
+export function minWeeks(r: Regimen): number {
+  return r.days.reduce((m, d) => (d.completedAt || d.cameraDoneAt ? Math.max(m, d.week) : m), 1);
+}
+
+/** Make a program longer or shorter. Finished days are always kept. */
+export function resizeRegimen(r: Regimen, weeks: number, latest: Assessment): Regimen {
+  if (weeks === r.weeks || weeks < minWeeks(r)) return r;
+  const assessment = { ...(r.assessment ?? latest), daysPerWeek: r.daysPerWeek, weeks };
+  const seed = r.seed ?? r.createdAt;
+  const old = new Map(r.days.map((d) => [`${d.week}-${d.day}`, d]));
+  const days = buildDays(r.id, assessment, seed, weeks).map((d) => {
+    const o = old.get(`${d.week}-${d.day}`);
+    return o && (o.completedAt || o.cameraDoneAt || o.plan) ? o : d;
+  });
+  return { ...r, weeks, seed, assessment, days, updatedAt: Date.now() };
 }
 
 export function nextDay(r: Regimen | null | undefined): RegimenDay | undefined {

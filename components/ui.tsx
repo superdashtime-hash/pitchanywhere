@@ -53,6 +53,7 @@ export function Chip({
   selected,
   onPress,
   disabled,
+  role = 'checkbox',
 }: {
   label: string;
   detail?: string;
@@ -60,13 +61,14 @@ export function Chip({
   selected: boolean;
   onPress: () => void;
   disabled?: boolean;
+  role?: 'checkbox' | 'radio';
 }) {
   const press = usePressScale(0.98);
   return (
     <Animated.View style={press.style}>
       <Pressable
         {...press.handlers}
-        accessibilityRole="checkbox"
+        accessibilityRole={role}
         aria-checked={selected}
         aria-disabled={disabled}
         disabled={disabled}

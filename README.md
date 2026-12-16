@@ -12,7 +12,7 @@ One Expo Router + TypeScript codebase ships to:
 | Tab | What it does |
 | --- | --- |
 | **Quick Setup** | Pick your space (hallway → park, or wall access), toggle makeshift equipment, **pick the skills you want to improve** (11 skills: weak foot, juggling, turns, scanning…), choose 5/15/30 min and *Ease in / Balanced / Push me*. The generator only uses drills that fit that exact space and kit, ranks them by your skill focus, keeps variety, adds a warm-up and finisher, and scales sets to your time. **Swap** or **remove** any drill in the plan. |
-| **Coach** | **Personal trainer.** A 12-question assessment (experience, age, position, up to 8 goals, juggling, weak foot, fitness, days per week, session length, space and kit) builds a **4-week program**: *Foundations → Build → Push → Test & level up*, with a tappable schedule, today's workout, personal coaching pointers and a weekly **camera form check**. Re-take the assessment any time to see how far you've come (juggles, weak foot, fitness) and build the next block. |
+| **Coach** | **Personal trainer.** A 13-question assessment (experience, age, position, up to 8 goals, juggling, weak foot, fitness, days per week, session length, program length, space and kit) builds a program from **4 weeks to 4 years** in repeating 4-week blocks: *Foundations → Build → Push → Test & level up*, with a tappable schedule, today's workout, personal coaching pointers and a weekly **camera form check**. Re-take the assessment any time to see how far you've come (juggles, weak foot, fitness) and build the next block. |
 | **Drills** | 18 drills, filterable by category, **skill**, saved, or what fits your setup. Each drill has a difficulty badge, required space, a substitution tip, **why it matters**, coaching cues, common mistakes, **make it easier / harder** versions, and an **animated SVG diagram** that plays step by step: the path draws itself, the ball rolls or lofts with a shadow, the player shows which way they face, plus speed (0.5×/1×/2×) and step captions. |
 | **Train** | A 5-second **Get Set** countdown, then a big work/rest ring that pulses in the last 3 seconds. **One focus cue per set** (they rotate), an optional **voice coach** that reads cues aloud (device text-to-speech), haptics on Android and Web Audio beeps on the web, a tap-to-log rep counter, the next drill's setup diagram during the transition, and the screen kept awake. After a session, rate it (*too easy / just right / too hard*) and the next generated session adapts. |
 | **Progress** | Day streak, XP, minutes, 4-week activity grid, **skill meters** (Lv 0–5 per skill) with a one-tap *train your weakest skill*, a **skill tree** (Beginner → Street Baller → Sunday League → Academy Pro) that unlocks harder makeshift challenges, and 10 badges. |
@@ -35,7 +35,7 @@ pitchanywhere/
 │   ├── (tabs)/
 │   │   ├── _layout.tsx           # Bottom tabs
 │   │   ├── index.tsx             # Quick Setup / session generator
-│   │   ├── coach.tsx             # Personal trainer: assessment, 4-week program
+│   │   ├── coach.tsx             # Personal trainer: assessment, program, schedule
 │   │   ├── drills.tsx            # Drill library
 │   │   ├── train.tsx             # Timer, rep counter, session player
 │   │   └── progress.tsx          # Streaks, XP, skill tree, badges
@@ -47,7 +47,7 @@ pitchanywhere/
 │   ├── anim.tsx                  # FadeIn / Pop / Pulse / press-scale motion helpers
 │   ├── DrillCard.tsx
 │   ├── AccountButton.tsx         # Header sign-in / synced chip
-│   ├── coach/Quiz.tsx            # 12-step assessment wizard
+│   ├── coach/Quiz.tsx            # 13-step assessment wizard
 │   ├── camera/PoseCoach.web.tsx  # Webcam + MediaPipe Pose + live cues
 │   ├── camera/PoseCoach.tsx      # Android: WebView of the hosted camera page
 │   ├── Icon.tsx                  # Hydration-safe Ionicons wrapper for static web
@@ -66,7 +66,7 @@ pitchanywhere/
 │   ├── progress.ts               # Streaks, XP, tiers, badges
 │   ├── feedback.ts               # Haptics + Web Audio cues
 │   ├── voice.ts                  # Optional spoken voice coach (expo-speech)
-│   ├── trainer.ts                # Assessment → level, focus, pointers, 4-week regimen
+│   ├── trainer.ts                # Assessment → level, focus, pointers, 4-week to 4-year program
 │   ├── pose/                     # Pose geometry + rep/form analyzers
 │   ├── firebase.ts, firebaseAuth(.native).ts  # Lazy Firebase init
 │   ├── cloudSync.ts              # Firestore pull/merge/push

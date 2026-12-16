@@ -14,6 +14,8 @@ import { MEDIAPIPE_VERSION, POSE_MODEL_URL, VISION_BUNDLE_URL, WASM_URL, type Po
 
 type Phase = 'loading' | 'error' | 'countdown' | 'live';
 const COUNTDOWN_MS = 5000;
+/** Height of the button row under the picture. */
+const CONTROLS_H = 68;
 
 // The landmarker is expensive to create; keep one per page.
 type Landmarker = { detectForVideo: (v: HTMLVideoElement, t: number) => { landmarks: Landmark[][]; worldLandmarks: Landmark[][] }; close: () => void };
@@ -224,73 +226,78 @@ export function PoseCoach({ exercise, onFinish, onCancel }: PoseCoachProps) {
     inset: 0,
     width: '100%',
     height: '100%',
-    objectFit: cameraFit(videoAspect, width / Math.max(1, height)),
+    objectFit: cameraFit(videoAspect, width / Math.max(1, height - CONTROLS_H)),
     transform: 'scaleX(-1)',
   } as const;
 
-  // Text is large on purpose: people read it from 2–3 m away.
+  // Text is large on purpose: people read it from 2–3 m away. Cues sit at the top and the
+  // buttons below the picture, so nothing covers the player's feet.
   return (
-    <View className="flex-1 overflow-hidden bg-black">
-      <video
-        ref={videoRef}
-        playsInline
-        muted
-        aria-label="Your camera"
-        onResize={(e) => setVideoAspect((e.currentTarget.videoWidth || 4) / (e.currentTarget.videoHeight || 3))}
-        onLoadedMetadata={(e) => setVideoAspect((e.currentTarget.videoWidth || 4) / (e.currentTarget.videoHeight || 3))}
-        style={picture}
-      />
-      <canvas ref={canvasRef} style={picture} />
+    <View className="flex-1 bg-black">
+      <View className="flex-1 overflow-hidden">
+        <video
+          ref={videoRef}
+          playsInline
+          muted
+          aria-label="Your camera"
+          onResize={(e) => setVideoAspect((e.currentTarget.videoWidth || 4) / (e.currentTarget.videoHeight || 3))}
+          onLoadedMetadata={(e) => setVideoAspect((e.currentTarget.videoWidth || 4) / (e.currentTarget.videoHeight || 3))}
+          style={picture}
+        />
+        <canvas ref={canvasRef} style={picture} />
 
-      {phase === 'loading' && (
-        <View className="absolute inset-0 items-center justify-center gap-2 bg-ink/80">
-          <Ionicons name="hourglass-outline" size={28} color={COLORS.pitch} />
-          <Text className="px-6 text-center text-sm text-white">Starting camera and loading the pose model (first time only)…</Text>
-          <Text className="px-6 text-center text-[11px] text-ink-soft">🔒 Video is analysed on this device and never uploaded or saved. MediaPipe {MEDIAPIPE_VERSION}</Text>
-        </View>
-      )}
-      {phase === 'countdown' && (
-        <View className="absolute inset-0 items-center justify-center bg-ink/40">
-          <Text className="text-xl font-black tracking-[4px] text-amber">STAND TALL</Text>
-          <Text className="text-9xl font-black text-white">{countdown}</Text>
-          <Text className="px-6 text-center text-lg font-semibold text-white">Get your whole body in the picture</Text>
-        </View>
-      )}
-      {phase === 'live' && (
-        <>
-          <View className="absolute left-3 top-3 items-start gap-2">
-            <View className="rounded-xl bg-ink/80 px-4 py-2">
-              <Text className="text-6xl font-black text-white">{frame?.reps ?? 0}</Text>
-              <Text className="text-xs font-bold uppercase text-ink-soft">{exercise.repLabel}</Text>
-            </View>
-            {height >= 500 &&
-              Object.entries(frame?.stats ?? {}).map(([k, v]) => (
-                <View key={k} className="rounded-xl bg-ink/80 px-3 py-1.5">
-                  <Text className="text-[10px] uppercase text-ink-soft">{k}</Text>
-                  <Text className="text-sm font-bold text-white">{v}</Text>
-                </View>
-              ))}
-          </View>
-          <View className="absolute right-3 top-3 rounded-xl bg-ink/80 px-4 py-2">
-            <Text className="text-5xl font-black text-white" style={{ fontVariant: ['tabular-nums'] }}>
-              {remaining}s
-            </Text>
-          </View>
-          {!frame?.tracking && (
-            <View className="absolute inset-x-3 top-1/2 rounded-xl bg-ink/80 p-3">
-              <Text className="text-center text-lg font-semibold text-white">Looking for you… step back so your head and feet are visible</Text>
-            </View>
-          )}
-        </>
-      )}
-
-      <View className="absolute inset-x-3 bottom-3 gap-2">
-        {phase === 'live' && (
-          <View className="flex-row items-center gap-2 rounded-2xl border bg-ink/80 p-3" style={{ borderColor: cueColor }}>
-            <Ionicons name={frame?.cue?.kind === 'fix' ? 'alert-circle' : frame?.cue?.kind === 'good' ? 'checkmark-circle' : 'information-circle'} size={28} color={cueColor} />
-            <Text className="flex-1 text-xl font-bold text-white">{frame?.cue?.text ?? 'Keep going, you’re doing great'}</Text>
+        {phase === 'loading' && (
+          <View className="absolute inset-0 items-center justify-center gap-2 bg-ink/80">
+            <Ionicons name="hourglass-outline" size={28} color={COLORS.pitch} />
+            <Text className="px-6 text-center text-sm text-white">Starting camera and loading the pose model (first time only)…</Text>
+            <Text className="px-6 text-center text-[11px] text-ink-soft">🔒 Video is analysed on this device and never uploaded or saved. MediaPipe {MEDIAPIPE_VERSION}</Text>
           </View>
         )}
+        {phase === 'countdown' && (
+          <View className="absolute inset-0 items-center justify-center bg-ink/40">
+            <Text className="text-xl font-black tracking-[4px] text-amber">STAND TALL</Text>
+            <Text className="text-9xl font-black text-white">{countdown}</Text>
+            <Text className="px-6 text-center text-lg font-semibold text-white">Get your whole body in the picture</Text>
+          </View>
+        )}
+        {phase === 'live' && (
+          <>
+            <View className="absolute inset-x-3 top-3 gap-2">
+              <View className="flex-row items-start justify-between">
+                <View className="rounded-xl bg-ink/80 px-4 py-2">
+                  <Text className="text-6xl font-black text-white">{frame?.reps ?? 0}</Text>
+                  <Text className="text-xs font-bold uppercase text-ink-soft">{exercise.repLabel}</Text>
+                </View>
+                <View className="rounded-xl bg-ink/80 px-4 py-2">
+                  <Text className="text-5xl font-black text-white" style={{ fontVariant: ['tabular-nums'] }}>
+                    {remaining}s
+                  </Text>
+                </View>
+              </View>
+              <View className="flex-row items-center gap-2 rounded-2xl border bg-ink/80 p-3" style={{ borderColor: cueColor }}>
+                <Ionicons name={frame?.cue?.kind === 'fix' ? 'alert-circle' : frame?.cue?.kind === 'good' ? 'checkmark-circle' : 'information-circle'} size={28} color={cueColor} />
+                <Text className="flex-1 text-xl font-bold text-white">{frame?.cue?.text ?? 'Keep going, you’re doing great'}</Text>
+              </View>
+              {height >= 500 && (
+                <View className="items-start gap-2">
+                  {Object.entries(frame?.stats ?? {}).map(([k, v]) => (
+                    <View key={k} className="rounded-xl bg-ink/80 px-3 py-1.5">
+                      <Text className="text-[10px] uppercase text-ink-soft">{k}</Text>
+                      <Text className="text-sm font-bold text-white">{v}</Text>
+                    </View>
+                  ))}
+                </View>
+              )}
+            </View>
+            {!frame?.tracking && (
+              <View className="absolute inset-x-3 top-1/2 rounded-xl bg-ink/80 p-3">
+                <Text className="text-center text-lg font-semibold text-white">Looking for you… step back so your head and feet are visible</Text>
+              </View>
+            )}
+          </>
+        )}
+      </View>
+      <View className="p-2">
         <View className="flex-row gap-2">
           <Button className="flex-1" label="Cancel" variant="secondary" onPress={onCancel} />
           {phase === 'live' && <Button className="flex-1" label="Finish now" icon="stop" variant="secondary" onPress={() => stopRef.current()} />}

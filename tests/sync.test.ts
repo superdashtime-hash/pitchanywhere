@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import type { SyncedData } from '@/hooks/useAppState';
 import { mergeData, type CloudSnapshot } from '@/lib/cloudSync';
 import { EMPTY_PROGRESS } from '@/lib/progress';
-import { generateRegimen } from '@/lib/trainer';
+import { generateRegimen, resizeRegimen } from '@/lib/trainer';
 import type { Assessment, SessionLog } from '@/lib/types';
 
 const a: Assessment = {
@@ -62,4 +62,17 @@ test('same program on two devices keeps completed days from both', () => {
   assert.equal(m.trainer.regimen?.days[0].completedAt, 100);
   assert.equal(m.trainer.regimen?.days[1].completedAt, 200);
   assert.equal(m.trainer.regimen?.days[1].cameraDoneAt, 201);
+});
+
+test('a length change on one device is not undone by another', () => {
+  const r = { ...generateRegimen(a, undefined, 7), createdAt: 1 };
+  const theirs = resizeRegimen(r, 104, a);
+  const mine = { ...r, days: r.days.map((d, i) => (i === 0 ? { ...d, completedAt: 100 } : d)) };
+  const profile = { assessments: [a] };
+  const m = mergeData(local({ trainer: { profile, regimen: mine } }), {
+    doc: { schema: 1, updatedAt: 1, setup: local().setup, settings: local().settings, trainer: { profile, regimen: theirs }, favorites: [], completedChallenges: [] },
+    sessions: [], formChecks: [],
+  });
+  assert.equal(m.trainer.regimen?.weeks, 104);
+  assert.equal(m.trainer.regimen?.days[0].completedAt, 100);
 });

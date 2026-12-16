@@ -85,3 +85,17 @@ export const CHALLENGES: { id: Challenge; label: string; detail: string; icon: s
 
 /** Most goals a player can pick. The shortest program (2 days × 4 weeks) still gives each one a main day. */
 export const MAX_GOALS = 8;
+
+/** How long a coach program can run. */
+export const PROGRAM_LENGTHS: { weeks: number; label: string; detail: string }[] = [
+  { weeks: 4, label: '4 weeks', detail: 'A quick boost' },
+  { weeks: 8, label: '8 weeks', detail: 'Build a habit' },
+  { weeks: 12, label: '3 months', detail: 'Pre-season' },
+  { weeks: 26, label: '6 months', detail: 'Half a season' },
+  { weeks: 52, label: '1 year', detail: 'A full season and more' },
+  { weeks: 104, label: '2 years', detail: 'Serious progress' },
+  { weeks: 156, label: '3 years', detail: 'Long-term development' },
+  { weeks: 208, label: '4 years', detail: 'The full journey' },
+];
+
+export const programLength = (weeks: number) => PROGRAM_LENGTHS.find((l) => l.weeks === weeks)?.label ?? `${weeks} weeks`;

@@ -4,7 +4,7 @@ import { Pressable, Text, TextInput, View } from 'react-native';
 import { FadeIn } from '@/components/anim';
 import { Ionicons } from '@/components/Icon';
 import { Button, ProgressBar, type IconName } from '@/components/ui';
-import { COLORS, EQUIPMENT, MAX_GOALS, SKILLS, SPACES } from '@/constants/options';
+import { COLORS, EQUIPMENT, MAX_GOALS, PROGRAM_LENGTHS, SKILLS, SPACES } from '@/constants/options';
 import { skillPossible } from '@/lib/trainer';
 import type { Assessment, EquipmentId } from '@/lib/types';
 
@@ -22,6 +22,7 @@ const DEFAULT: Draft = {
   minutes: 15,
   space: 'living',
   equipment: ['soft', 'markers'],
+  weeks: 4,
 };
 
 interface Option<T> {
@@ -86,7 +87,7 @@ export function Quiz({
   const steps: { q: string; help?: string; body: React.ReactNode; valid?: boolean }[] = [
     {
       q: retake ? 'Time for a check-in!' : 'Hi! I’m your PitchAnywhere coach.',
-      help: retake ? 'Answer honestly. We’ll compare with when you started.' : 'A few quick questions and I’ll build you a 4-week program. What should I call you?',
+      help: retake ? 'Answer honestly. We’ll compare with when you started.' : 'A few quick questions and I’ll build you a training program. What should I call you?',
       body: (
         <TextInput
           value={name}
@@ -252,6 +253,11 @@ export function Quiz({
       ),
     },
     {
+      q: 'How long should your program be?',
+      help: 'You can change this any time without losing progress.',
+      body: <Choice value={d.weeks ?? 4} onChange={(weeks) => set({ weeks })} options={PROGRAM_LENGTHS.map((l) => ({ value: l.weeks, label: l.label, detail: l.detail }))} />,
+    },
+    {
       q: 'Where will you usually train?',
       body: <Choice value={d.space} onChange={(space) => set({ space })} options={SPACES.map((s) => ({ value: s.id, label: s.label, detail: s.detail }))} />,
     },
@@ -321,7 +327,7 @@ export function Quiz({
           className="flex-row items-center gap-3 rounded-xl border border-ink-line bg-ink-card p-3"
         >
           <Ionicons name={newProgram ? 'checkbox' : 'square-outline'} size={20} color={newProgram ? COLORS.pitch : COLORS.soft} />
-          <Text className="flex-1 text-sm text-white">Build a fresh 4-week program from these answers</Text>
+          <Text className="flex-1 text-sm text-white">Build a fresh program from these answers</Text>
         </Pressable>
       )}
       <View className="flex-row gap-2">

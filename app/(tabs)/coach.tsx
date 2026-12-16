@@ -6,22 +6,24 @@ import { FadeIn } from '@/components/anim';
 import { Quiz } from '@/components/coach/Quiz';
 import { AccountButton } from '@/components/AccountButton';
 import { Ionicons } from '@/components/Icon';
-import { Button, Card, Header, Pill, ProgressBar, Screen, SectionTitle, formatSeconds, type IconName } from '@/components/ui';
-import { COLORS, skillMeta } from '@/constants/options';
+import { Button, Card, Chip, Header, Pill, ProgressBar, Screen, SectionTitle, formatSeconds, type IconName } from '@/components/ui';
+import { COLORS, PROGRAM_LENGTHS, programLength, skillMeta } from '@/constants/options';
 import { CAMERA_EXERCISES, CAMERA_MAP } from '@/data/cameraExercises';
 import { DRILL_MAP } from '@/data/drills';
 import { useAppState } from '@/hooks/useAppState';
 import { useAuth } from '@/hooks/useAuth';
 import { planSeconds } from '@/lib/sessionGenerator';
-import { assessmentChanges, levelName, levelScore, nextDay, regimenProgress } from '@/lib/trainer';
-import type { RegimenDay } from '@/lib/types';
+import { assessmentChanges, levelName, levelScore, minWeeks, nextDay, planFor, regimenProgress } from '@/lib/trainer';
+import type { Regimen, RegimenDay, SessionPlan } from '@/lib/types';
 
 const CHALLENGE_LABEL = { easy: 'Ease in', balanced: 'Balanced', hard: 'Push' } as const;
 
 export default function Coach() {
-  const { trainer, saveAssessment, startPlan, progress, resetTrainer, ready } = useAppState();
+  const { trainer, saveAssessment, changeProgramLength, startPlan, progress, resetTrainer, ready } = useAppState();
   const [quiz, setQuiz] = useState<'none' | 'first' | 'retake'>('none');
   const [selected, setSelected] = useState<string | null>(null);
+  const [block, setBlock] = useState<number | null>(null);
+  const [editLength, setEditLength] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const { profile, regimen } = trainer;
   const latest = profile?.assessments[profile.assessments.length - 1];
@@ -46,9 +48,9 @@ export default function Coach() {
       <Screen>
         {!profile && quiz === 'none' ? (
           <>
-            <Header eyebrow="Personal coach" title="Your own trainer, anywhere" subtitle="Answer 12 quick questions and get a 4-week program built around your level, your goals, your space and your schedule." />
+            <Header eyebrow="Personal coach" title="Your own trainer, anywhere" subtitle="Answer 13 quick questions and get a program built around your level, your goals, your space and your schedule." />
             {[
-              ['clipboard', 'A progressive 4-week plan: Foundations → Build → Push → Test'],
+              ['clipboard', '4 weeks to 4 years: Foundations → Build → Push → Test'],
               ['videocam', 'Weekly camera form checks that count reps and give pointers'],
               ['trending-up', 'Check-ins that show how far you’ve come'],
             ].map(([icon, text], i) => (
@@ -65,12 +67,13 @@ export default function Coach() {
         ) : (
           <Quiz
             retake={retake}
-            initial={retake && latest ? latest : undefined}
+            initial={retake && latest ? { ...latest, weeks: regimen?.weeks ?? latest.weeks ?? 4 } : undefined}
             initialName={profile?.name}
             onCancel={profile ? () => setQuiz('none') : () => setQuiz('none')}
             onDone={(a, name, newProgram) => {
               saveAssessment(a, name, newProgram);
               setSelected(null);
+              setBlock(null);
               setQuiz('none');
             }}
           />
@@ -80,6 +83,11 @@ export default function Coach() {
   }
 
   const { done, total } = regimenProgress(regimen);
+  // Long programs show one 4-week block at a time, starting with the current one.
+  const blocks = Math.ceil(regimen.weeks / 4);
+  const shownBlock = Math.min(blocks - 1, block ?? Math.floor(((today?.week ?? regimen.weeks) - 1) / 4));
+  const firstWeek = shownBlock * 4 + 1;
+  const lastWeek = Math.min(regimen.weeks, firstWeek + 3);
   const lvl = latest ? levelName(levelScore(latest)) : '';
   const changes = first && latest && profile.assessments.length > 1 ? assessmentChanges(first, latest) : [];
   const complete = done === total;
@@ -95,7 +103,7 @@ export default function Coach() {
 
       <Card className="gap-2">
         <View className="flex-row items-center justify-between">
-          <Text className="text-sm font-bold text-white">4-week program</Text>
+          <Text className="text-sm font-bold text-white">Program length: {programLength(regimen.weeks)}</Text>
           <Text className="text-xs text-ink-soft">
             {done}/{total} sessions
           </Text>
@@ -106,6 +114,32 @@ export default function Coach() {
             <Pill key={s} label={skillMeta(s).label} icon={skillMeta(s).icon as IconName} color={COLORS.sky} />
           ))}
         </View>
+        {editLength ? (
+          <View className="gap-2 pt-1">
+            <Text className="text-xs text-ink-soft">Days you’ve finished are always kept.</Text>
+            {PROGRAM_LENGTHS.map((l) => (
+              <Chip
+                key={l.weeks}
+                label={l.label}
+                detail={l.detail}
+                role="radio"
+                selected={l.weeks === regimen.weeks}
+                disabled={l.weeks < minWeeks(regimen)}
+                onPress={() => {
+                  changeProgramLength(l.weeks);
+                  setSelected(null);
+                  setBlock(null);
+                  setEditLength(false);
+                }}
+              />
+            ))}
+            <Button label="Cancel" variant="ghost" onPress={() => setEditLength(false)} />
+          </View>
+        ) : (
+          <Pressable accessibilityRole="button" onPress={() => setEditLength(true)} hitSlop={8} className="self-start pt-1">
+            <Text className="text-xs font-semibold text-pitch">Change program length</Text>
+          </Pressable>
+        )}
       </Card>
 
       {complete ? (
@@ -113,13 +147,13 @@ export default function Coach() {
           <Card className="items-center gap-2 border-pitch">
             <Ionicons name="trophy" size={36} color={COLORS.amber} />
             <Text className="text-lg font-black text-white">Program complete! 🎉</Text>
-            <Text className="text-center text-sm text-slate-300">Take a check-in to see how far you’ve come and build your next 4 weeks.</Text>
+            <Text className="text-center text-sm text-slate-300">Take a check-in to see how far you’ve come and build your next program, or make this one longer above.</Text>
             <Button label="Check in & build next program" icon="sparkles" onPress={() => setQuiz('retake')} />
           </Card>
         </FadeIn>
       ) : (
-        shown && <DayCard day={shown} isToday={shown.id === today?.id} onStart={() => {
-          startPlan(shown.plan);
+        shown && <DayCard regimen={regimen} day={shown} isToday={shown.id === today?.id} onStart={(plan) => {
+          startPlan(plan);
           router.navigate('/train');
         }} />
       )}
@@ -127,11 +161,21 @@ export default function Coach() {
       {/* Calendar */}
       <Card className="gap-2">
         <SectionTitle right={<Text className="text-xs text-ink-soft">Tap a day</Text>}>Schedule</SectionTitle>
-        {Array.from({ length: regimen.weeks }, (_, wi) => {
+        {blocks > 1 && (
+          <View className="flex-row items-center justify-between">
+            <BlockArrow icon="chevron-back" label="Earlier weeks" disabled={shownBlock === 0} onPress={() => setBlock(shownBlock - 1)} />
+            <Text className="text-xs font-semibold text-white">
+              Weeks {firstWeek}–{lastWeek} of {regimen.weeks}
+            </Text>
+            <BlockArrow icon="chevron-forward" label="Later weeks" disabled={shownBlock === blocks - 1} onPress={() => setBlock(shownBlock + 1)} />
+          </View>
+        )}
+        {Array.from({ length: lastWeek - firstWeek + 1 }, (_, k) => {
+          const wi = firstWeek - 1 + k;
           const days = regimen.days.filter((d) => d.week === wi + 1);
           return (
             <View key={wi} className="flex-row items-center gap-2">
-              <Text className="w-14 text-[11px] font-bold text-ink-soft">Week {wi + 1}</Text>
+              <Text className="w-16 text-[11px] font-bold text-ink-soft">Week {wi + 1}</Text>
               <View className="flex-1 flex-row gap-1.5">
                 {days.map((d) => {
                   const isToday = d.id === today?.id;
@@ -239,7 +283,16 @@ export default function Coach() {
   );
 }
 
-function DayCard({ day, isToday, onStart }: { day: RegimenDay; isToday: boolean; onStart: () => void }) {
+function BlockArrow({ icon, label, disabled, onPress }: { icon: IconName; label: string; disabled: boolean; onPress: () => void }) {
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={onPress} hitSlop={8} className={`rounded-lg bg-ink-line p-2 ${disabled ? 'opacity-30' : 'active:opacity-80'}`}>
+      <Ionicons name={icon} size={16} color={COLORS.white} />
+    </Pressable>
+  );
+}
+
+function DayCard({ regimen, day, isToday, onStart }: { regimen: Regimen; day: RegimenDay; isToday: boolean; onStart: (plan: SessionPlan) => void }) {
+  const plan = useMemo(() => planFor(regimen, day), [regimen, day]);
   const cam = day.cameraExerciseId ? CAMERA_MAP[day.cameraExerciseId] : undefined;
   return (
     <FadeIn key={day.id}>
@@ -251,7 +304,7 @@ function DayCard({ day, isToday, onStart }: { day: RegimenDay; isToday: boolean;
               Week {day.week} · Day {day.day}: {day.theme}
             </Text>
             <Text className="text-xs text-ink-soft">
-              {formatSeconds(planSeconds(day.plan))} · {day.plan.blocks.length} drills · {CHALLENGE_LABEL[day.challenge]}
+              {formatSeconds(planSeconds(plan))} · {plan.blocks.length} drills · {CHALLENGE_LABEL[day.challenge]}
             </Text>
           </View>
           {day.completedAt ? <Ionicons name="checkmark-circle" size={28} color={COLORS.pitch} /> : <Ionicons name="calendar" size={24} color={COLORS.pitch} />}
@@ -261,7 +314,7 @@ function DayCard({ day, isToday, onStart }: { day: RegimenDay; isToday: boolean;
             <Pill key={s} label={`Focus: ${skillMeta(s).label}`} color={COLORS.sky} />
           ))}
         </View>
-        {day.plan.blocks.map((b, i) => (
+        {plan.blocks.map((b, i) => (
           <Pressable key={i} onPress={() => router.push({ pathname: '/drill/[id]', params: { id: b.drillId } })} className="flex-row items-center gap-2">
             <Text className="w-5 text-xs font-black text-pitch">{i + 1}</Text>
             <Text className="flex-1 text-sm text-slate-200">{DRILL_MAP[b.drillId]?.name}</Text>
@@ -270,7 +323,7 @@ function DayCard({ day, isToday, onStart }: { day: RegimenDay; isToday: boolean;
             </Text>
           </Pressable>
         ))}
-        <Button label={day.completedAt ? 'Train it again' : 'Start workout'} icon="play" onPress={onStart} />
+        <Button label={day.completedAt ? 'Train it again' : 'Start workout'} icon="play" onPress={() => onStart(plan)} />
         {cam && (
           <Button
             label={day.cameraDoneAt ? `Form check done: ${cam.name}` : `Camera form check: ${cam.name}`}

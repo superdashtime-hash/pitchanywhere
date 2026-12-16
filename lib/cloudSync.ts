@@ -53,8 +53,9 @@ function mergeRegimen(primary: Regimen, other: Regimen | null): Regimen {
 export function mergeTrainer(local: TrainerState, cloud: TrainerState | undefined): TrainerState {
   if (!cloud?.profile) return local;
   if (!local.profile) return cloud;
-  // Both devices have a coach profile: keep the newer program and the longer assessment history.
-  const localNewer = (local.regimen?.createdAt ?? 0) >= (cloud.regimen?.createdAt ?? 0);
+  // Both devices have a coach profile: keep the newest program (or length change) and the longer assessment history.
+  const stamp = (t: TrainerState) => t.regimen?.updatedAt ?? t.regimen?.createdAt ?? 0;
+  const localNewer = stamp(local) >= stamp(cloud);
   const [a, b] = localNewer ? [local, cloud] : [cloud, local];
   const profile = local.profile.assessments.length >= cloud.profile.assessments.length ? local.profile : cloud.profile;
   return { profile, regimen: a.regimen ? mergeRegimen(a.regimen, b.regimen) : b.regimen };
