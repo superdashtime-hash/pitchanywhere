@@ -490,7 +490,7 @@ export default function Train() {
         <View className="gap-2">
           <Button label="Start" icon="videocam" onPress={openCamera} />
           <Text className="text-center text-xs leading-4 text-ink-soft">
-            Prop your phone 2–3 m away, facing you. {counted > 0 ? `The camera counts your reps in ${counted} of ${activePlan.blocks.length} drill${activePlan.blocks.length === 1 ? '' : 's'}. ` : ''}{activePlan.blocks.some((b) => followsBall(trackingFor(b.drillId).kind)) ? 'It also follows the ball and maps your touches. ' : ''}{counted < activePlan.blocks.length ? 'Add other reps yourself during the rests. ' : ''}Video is never uploaded or saved.
+            Prop your phone 2–3 m away, facing you. {counted > 0 ? `The camera counts your reps in ${counted} of ${activePlan.blocks.length} drill${activePlan.blocks.length === 1 ? '' : 's'}. ` : ''}{activePlan.blocks.some((b) => followsBall(trackingFor(b.drillId).kind)) ? 'It also follows the ball and maps your touches. ' : ''}{counted < activePlan.blocks.length ? 'Add other reps yourself during the rests. ' : ''}Video is never saved.
           </Text>
           <Button label="Camera settings" icon="settings-outline" variant="ghost" onPress={() => setCameraOptions(true)} />
           {cameraOptions && <CameraSettingsSheet onClose={() => setCameraOptions(false)} />}

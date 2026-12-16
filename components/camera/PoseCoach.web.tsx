@@ -225,7 +225,7 @@ export function PoseCoach({ exercise, onFinish, onCancel }: PoseCoachProps) {
           <View className="absolute inset-0 items-center justify-center gap-2 bg-ink/80">
             <Ionicons name="hourglass-outline" size={28} color={COLORS.pitch} />
             <Text className="px-6 text-center text-sm text-white">Starting camera and loading the pose model (first time only)…</Text>
-            <Text className="px-6 text-center text-[11px] text-ink-soft">🔒 Video is analysed on this device and never uploaded or saved. MediaPipe {MEDIAPIPE_VERSION}</Text>
+            <Text className="px-6 text-center text-[11px] text-ink-soft">🔒 Video is analysed on this device and never saved. MediaPipe {MEDIAPIPE_VERSION}</Text>
           </View>
         )}
         {phase === 'countdown' && (

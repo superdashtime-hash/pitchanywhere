@@ -145,7 +145,7 @@ export default function FullAssessment() {
         <Text className="text-sm leading-5 text-slate-200">
           Warm up for a few minutes. Prop your phone at waist height, 2–3 m away, with your head and feet in the picture. You get 10 seconds between checks, and you can pause or skip any of them. Stop if anything hurts.
         </Text>
-        <Text className="text-xs text-ink-soft">🔒 Video is analysed on this device and never uploaded or saved. This is coaching feedback, not medical advice.</Text>
+        <Text className="text-xs text-ink-soft">🔒 Video is analysed on this device and never saved. This is coaching feedback, not medical advice.</Text>
       </Card>
       <Button label={last ? 'Take it again' : 'Start the assessment'} icon="videocam" variant={last ? 'secondary' : 'primary'} onPress={begin} />
     </Screen>

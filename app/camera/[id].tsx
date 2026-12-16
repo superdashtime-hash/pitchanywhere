@@ -155,7 +155,7 @@ export default function CameraCheck() {
           <Card className="gap-2">
             <Text className="text-sm font-bold text-white">What the camera checks</Text>
             <Text className="text-sm leading-5 text-slate-200">{exercise.scoring}</Text>
-            <Text className="text-xs text-ink-soft">🔒 Video is analysed on this device and never uploaded or saved. The first run downloads the pose model (about 10 MB).</Text>
+            <Text className="text-xs text-ink-soft">🔒 Video is analysed on this device and never saved. The first run downloads the pose model (about 10 MB).</Text>
           </Card>
           <Button label="Start camera check" icon="videocam" onPress={start} />
         </>

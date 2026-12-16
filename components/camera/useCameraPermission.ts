@@ -9,7 +9,7 @@ export function useCameraPermission(): Permission {
     if (Platform.OS !== 'android') return;
     PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.CAMERA, {
       title: 'Camera coach',
-      message: 'PitchAnywhere uses the camera to count reps and check your form. Video is analysed on your phone and never uploaded.',
+      message: 'PitchAnywhere uses the camera to count reps and check your form. Video is analysed on your phone and never saved.',
       buttonPositive: 'Allow',
       buttonNegative: 'Not now',
     })

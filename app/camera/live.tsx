@@ -8,7 +8,7 @@ import { applyCameraSettings } from '@/hooks/useCameraSettings';
 import { readSignal, type CameraLink } from '@/lib/cast/camera';
 import { readCameraSettings, type CameraSettings } from '@/lib/pose/cameraOptions';
 
-type Target = Pick<LiveCameraProps, 'kind' | 'setKey' | 'active'> & { tv: boolean; camera?: CameraSettings };
+type Target = Pick<LiveCameraProps, 'kind' | 'setKey' | 'active'> & { tv: boolean; relay?: boolean; camera?: CameraSettings };
 type Body<T> = T extends unknown ? Omit<T, 'type'> : never;
 
 function post(msg: Body<LiveCameraMessage>) {
@@ -36,6 +36,7 @@ export default function EmbeddedCamera() {
     () =>
       target.tv
         ? {
+            relay: target.relay,
             send: (signal) => post({ event: 'signal', signal }),
             listen(onSignal) {
               const page = window as unknown as { __pitchTv?: (s: unknown) => void };
@@ -49,7 +50,7 @@ export default function EmbeddedCamera() {
             },
           }
         : null,
-    [target.tv],
+    [target.tv, target.relay],
   );
 
   if (embedded === false) return <Redirect href="/train" />;
@@ -58,7 +59,9 @@ export default function EmbeddedCamera() {
       <Stack.Screen options={{ title: 'Camera', headerShown: false }} />
       {embedded && (
         <LiveCamera
-          {...target}
+          kind={target.kind}
+          setKey={target.setKey}
+          active={target.active}
           tv={tv}
           onStatus={(status, message) => post({ event: 'status', status, message })}
           onReps={(count) => post({ event: 'reps', count })}

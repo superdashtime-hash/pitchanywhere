@@ -14,7 +14,7 @@ import { useCameraPermission } from './useCameraPermission';
 
 /**
  * Native (Android) camera coach. Pose tracking runs in the same MediaPipe web
- * coach as the website, hosted in a WebView (video still never leaves the device:
+ * coach as the website, hosted in a WebView (the video is analysed on the device:
  * the page only downloads the model). The page posts its result back here.
  */
 export function PoseCoach({ exercise, onFinish, onCancel }: PoseCoachProps) {

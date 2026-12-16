@@ -22,8 +22,8 @@ const WAKE_TAG = 'pitchanywhere-tv';
 
 const TROUBLE: Record<CameraTrouble, string> = {
   unsupported: 'This TV’s browser can’t show the camera picture. A laptop or another device with a newer browser can.',
-  hidden: 'A browser is hiding its network address, so the camera picture can’t get through. Turn off any VPN. In Brave, set “WebRTC IP handling policy” to Default in the privacy settings.',
-  unreachable: 'The camera picture can’t reach this TV. Put phone and TV on the same Wi-Fi (not a guest network) and turn off any VPN.',
+  hidden: 'The camera picture can’t get through because a browser is hiding its address. On your phone, tap the gear on the camera picture and turn on “Use the internet if the TV can’t be reached”.',
+  unreachable: 'The camera picture can’t reach this TV directly. On your phone, tap the gear on the camera picture and turn on “Use the internet if the TV can’t be reached”.',
 };
 
 /** The big-screen side of casting: open this page on a TV, or let the phone open it there. */

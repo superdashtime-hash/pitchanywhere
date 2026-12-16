@@ -1,8 +1,10 @@
 /**
  * Phone and TV on different devices (see firestore.rules): the phone writes casts/{code} and the TV watches it.
- * casts/{code}/camera/offer and /answer only help the two find each other; the video itself never comes here.
+ * casts/{code}/camera/offer and /answer help the two find each other. Only when that fails and the player allows it, /ask and
+ * /relay carry encrypted stills.
  */
 import { loadFirebase } from '@/lib/firebase';
+import { KEYS, loadJSON, saveJSON } from '@/lib/storage';
 
 import { readSignal, type CameraLink } from './camera';
 import { readMessage, type CastMessage } from './view';
@@ -23,8 +25,7 @@ export async function clearCode(code: string): Promise<void> {
   const batch = fs.writeBatch(db);
   // All at once: who may delete the camera documents depends on the first one.
   batch.delete(fs.doc(db, 'casts', code));
-  batch.delete(fs.doc(db, 'casts', code, 'camera', 'offer'));
-  batch.delete(fs.doc(db, 'casts', code, 'camera', 'answer'));
+  for (const name of ['offer', 'answer', 'ask', 'relay']) batch.delete(fs.doc(db, 'casts', code, 'camera', name));
   await batch.commit();
 }
 
@@ -49,29 +50,48 @@ export function watchCode(code: string, onMessage: (m: CastMessage | null) => vo
   return watch([code], (snap) => onMessage(snap.exists() ? readMessage(snap.data()?.message) : null), onError);
 }
 
+/** The free database plan is shared by everyone, and syncing has to keep working: about two hours of pictures a day. */
+const RELAY_PER_DAY = 6000;
+let spent: { day: string; n: number } | null = null;
+
+async function mayRelay(): Promise<boolean> {
+  const day = new Date().toDateString();
+  spent ??= await loadJSON<{ day: string; n: number } | null>(KEYS.relay, null);
+  if (spent?.day !== day) spent = { day, n: 0 };
+  if (spent.n >= RELAY_PER_DAY) return false;
+  if (++spent.n % 20 === 0) void saveJSON(KEYS.relay, spent);
+  return true;
+}
+
 /** Camera signals for one side of a code. Errors only cost the picture, so they are ignored. */
 export function cameraByCode(code: string, side: 'phone' | 'tv'): CameraLink {
-  const [mine, theirs] = side === 'phone' ? ['offer', 'answer'] : ['answer', 'offer'];
+  const theirs = side === 'phone' ? ['answer', 'ask'] : ['offer', 'relay'];
   return {
-    send(s) {
-      // Pictures never go through the server.
+    async send(s) {
+      // Those are for links that stay on this device. Through the database only encrypted ones go.
       if (s.rtc === 'frame') return;
-      void (async () => {
+      try {
+        if (s.rtc === 'relay' && !(await mayRelay())) return;
         const { db, fs } = await open();
-        const ref = fs.doc(db, 'casts', code, 'camera', mine);
-        if (s.rtc === 'stop') await fs.deleteDoc(ref);
-        else await fs.setDoc(ref, s);
-      })().catch(() => {});
+        const at = (name: string) => fs.doc(db, 'casts', code, 'camera', name);
+        if (s.rtc === 'stop') await Promise.all([fs.deleteDoc(at('offer')), fs.deleteDoc(at('relay'))]);
+        else await fs.setDoc(at(s.rtc), s);
+      } catch {
+        // The workout goes on.
+      }
     },
     listen(onSignal) {
-      return watch(
-        [code, 'camera', theirs],
-        (snap) => {
-          const s = snap.exists() ? readSignal(snap.data()) : side === 'tv' ? ({ rtc: 'stop' } as const) : null;
-          if (s) onSignal(s);
-        },
-        () => {},
+      const ends = theirs.map((name) =>
+        watch(
+          [code, 'camera', name],
+          (snap) => {
+            const s = snap.exists() ? readSignal(snap.data()) : name === 'offer' ? ({ rtc: 'stop' } as const) : null;
+            if (s) onSignal(s);
+          },
+          () => {},
+        ),
       );
+      return () => ends.forEach((end) => end());
     },
   };
 }

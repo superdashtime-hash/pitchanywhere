@@ -62,7 +62,7 @@ export function CameraLoading() {
     <View className="absolute inset-0 items-center justify-center gap-2 bg-ink/80 px-6">
       <Ionicons name="hourglass-outline" size={28} color={COLORS.pitch} />
       <Text className="text-center text-base text-white">Starting the camera… Prop your phone up 2–3 m away.</Text>
-      <Text className="text-center text-xs text-ink-soft">🔒 Video is analysed on this device and never uploaded or saved. The first run downloads the tracking models (about 10 MB, or 17 MB with a ball).</Text>
+      <Text className="text-center text-xs text-ink-soft">🔒 Video is analysed on this device and never saved. The first run downloads the tracking models (about 10 MB, or 17 MB with a ball).</Text>
     </View>
   );
 }

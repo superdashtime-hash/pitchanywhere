@@ -146,7 +146,7 @@ export function CastProvider({ children }: { children: ReactNode }) {
     if (!user && target?.via === 'code') stop();
   }, [user, target, stop]);
 
-  const camera = target && settings.tvCamera ? cameraLink : null;
+  const camera = useMemo(() => (target && settings.tvCamera && cameraLink ? { ...cameraLink, relay: target.via === 'code' && settings.tvRelay } : null), [target, settings.tvCamera, settings.tvRelay, cameraLink]);
   const api = useMemo<CastApi>(() => ({ target, camera, error, lastCode, toScreen, toWindow, toCode, stop }), [target, camera, error, lastCode, toScreen, toWindow, toCode, stop]);
   return (
     <ShowCtx.Provider value={show}>

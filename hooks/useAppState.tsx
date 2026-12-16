@@ -27,10 +27,12 @@ export interface Settings {
   camera: boolean;
   /** Show the camera picture on the TV too, not just the numbers. */
   tvCamera: boolean;
+  /** For TVs the phone can't reach: send encrypted pictures through the database. */
+  tvRelay: boolean;
 }
 
 const DEFAULT_SETUP: SetupPrefs = { space: 'living', equipment: ['soft', 'markers'], minutes: 15, focus: [], challenge: 'balanced' };
-const DEFAULT_SETTINGS: Settings = { sound: true, voice: false, seenIntro: false, camera: true, tvCamera: true };
+const DEFAULT_SETTINGS: Settings = { sound: true, voice: false, seenIntro: false, camera: true, tvCamera: true, tvRelay: false };
 
 export interface TrainerState {
   profile: TrainerProfile | null;

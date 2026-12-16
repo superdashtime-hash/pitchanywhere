@@ -6,6 +6,7 @@ import { Button } from '@/components/ui';
 import { COLORS } from '@/constants/options';
 import { useAppState } from '@/hooks/useAppState';
 import { cameraCan, setCameraSettings, useCameraSettings } from '@/hooks/useCameraSettings';
+import { isFirebaseConfigured } from '@/lib/firebase';
 import { CAMERA_DEFAULTS } from '@/lib/pose/cameraOptions';
 
 /** Round button over the camera picture. `onOpen` should pause, `onClose` carry on. */
@@ -113,6 +114,12 @@ export function CameraSettingsSheet({ onClose }: { onClose: () => void }) {
             <Toggle label="Draw my skeleton" value={s.skeleton} onChange={(skeleton) => setCameraSettings({ skeleton })} />
             <Toggle label="Draw the ball and its trail" value={s.ball} onChange={(ball) => setCameraSettings({ ball })} />
             <Toggle label="Show my camera on the TV" value={settings.tvCamera} onChange={(tvCamera) => setSettings({ tvCamera })} />
+            {settings.tvCamera && isFirebaseConfigured && (
+              <View className="gap-1">
+                <Toggle label="Use the internet if the TV can’t be reached" value={settings.tvRelay} onChange={(tvRelay) => setSettings({ tvRelay })} />
+                <Text className="text-xs leading-4 text-ink-soft">For a TV code on an Xbox or another network. Pictures are encrypted on your phone for that TV and deleted when you stop.</Text>
+              </View>
+            )}
             <Text className="text-xs leading-4 text-ink-soft">Counting and coaching work the same with the drawings off.</Text>
             <Button label="Done" onPress={onClose} />
             <Button label="Reset camera settings" variant="ghost" onPress={() => setCameraSettings(CAMERA_DEFAULTS)} />

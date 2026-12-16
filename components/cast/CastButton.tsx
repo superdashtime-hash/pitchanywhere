@@ -72,7 +72,7 @@ function CastSheet({ onClose }: { onClose: () => void }) {
             <View className="flex-row items-center justify-between gap-3">
               <View className="flex-1">
                 <Text className="text-sm font-bold text-white">Show my camera on the TV</Text>
-                <Text className="text-xs leading-4 text-ink-soft">The picture goes straight from your phone to the TV, normally over your own Wi-Fi. It’s never uploaded or saved.</Text>
+                <Text className="text-xs leading-4 text-ink-soft">The picture goes straight from your phone to the TV, normally over your own Wi-Fi. It’s never saved.</Text>
               </View>
               <Switch
                 accessibilityLabel="Show my camera on the TV"
@@ -82,6 +82,23 @@ function CastSheet({ onClose }: { onClose: () => void }) {
                 thumbColor={COLORS.white}
               />
             </View>
+            {settings.tvCamera && configured && (
+              <View className="flex-row items-center justify-between gap-3">
+                <View className="flex-1">
+                  <Text className="text-sm font-bold text-white">Use the internet if the TV can’t be reached</Text>
+                  <Text className="text-xs leading-4 text-ink-soft">
+                    For a TV code on an Xbox or another network. Pictures are encrypted on your phone for that TV, replaced about every second, and deleted when you stop. Choppier, a little behind, and up to about 2 hours a day.
+                  </Text>
+                </View>
+                <Switch
+                  accessibilityLabel="Use the internet if the TV can’t be reached"
+                  value={settings.tvRelay}
+                  onValueChange={(tvRelay) => setSettings({ tvRelay })}
+                  trackColor={{ true: COLORS.pitch, false: COLORS.line }}
+                  thumbColor={COLORS.white}
+                />
+              </View>
+            )}
 
             {target ? (
               <Card className="gap-3 border-pitch">
@@ -92,7 +109,7 @@ function CastSheet({ onClose }: { onClose: () => void }) {
                   {target.via === 'window'
                     ? 'Drag the window to your other screen and make it full screen.'
                     : target.via === 'code'
-                      ? 'Start a workout and it appears on the TV. If the TV still shows its code, check that the codes match. For the camera picture, phone and TV need to be on the same Wi-Fi.'
+                      ? 'Start a workout and it appears on the TV. If the TV still shows its code, check that the codes match. No camera picture after 20 seconds? Turn on “Use the internet” above.'
                       : 'Start a workout and it appears on the TV.'}
                 </Text>
                 {error && <Text className="text-sm text-amber">{error}</Text>}

@@ -36,7 +36,7 @@ service cloud.firestore {
       allow delete: if request.auth != null && resource.data.owner == request.auth.uid;
 
       // How phone and TV find each other to send the camera picture directly: the phone writes "offer", the TV "answer".
-      // The picture itself never passes through here.
+      // If they can't reach each other, the TV can "ask" and the phone can "relay" small pictures, encrypted for that TV.
       match /camera/{side} {
         function sender() {
           return request.auth != null
@@ -49,9 +49,28 @@ service cloud.firestore {
             && request.resource.data.sdp is string && request.resource.data.sdp.size() <= 20000
             && request.resource.data.get('tv', '') is string && request.resource.data.get('tv', '').size() <= 40;
         }
+        function inUse() {
+          return exists(/databases/$(database)/documents/casts/$(code));
+        }
+        function asking() {
+          return request.resource.data.keys().hasOnly(['rtc', 'tv', 'key'])
+            && request.resource.data.rtc == 'ask'
+            && request.resource.data.tv is string && request.resource.data.tv.size() <= 40
+            && request.resource.data.key is string && request.resource.data.key.size() <= 200;
+        }
+        function relaying() {
+          return request.resource.data.keys().hasOnly(['rtc', 'to', 'key', 'n', 'data'])
+            && request.resource.data.rtc == 'relay'
+            && request.resource.data.to is string && request.resource.data.to.size() <= 40
+            && request.resource.data.key is string && request.resource.data.key.size() <= 200
+            && request.resource.data.n is int
+            && request.resource.data.data is string && request.resource.data.data.size() <= 400000;
+        }
         allow get: if true;
-        allow create, update: if signal()
-          && (side == 'offer' ? sender() : side == 'answer' && exists(/databases/$(database)/documents/casts/$(code)));
+        allow create, update: if (side == 'offer' && signal() && sender())
+          || (side == 'answer' && signal() && inUse())
+          || (side == 'ask' && asking() && inUse())
+          || (side == 'relay' && relaying() && sender());
         allow delete: if sender();
       }
     }
