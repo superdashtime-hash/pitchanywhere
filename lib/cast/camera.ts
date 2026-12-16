@@ -407,7 +407,10 @@ export function watchCamera(
     on.still(null);
     on.frame(null);
   };
+  /** Since the phone last introduced itself. */
+  let asked = false;
   const ask = async () => {
+    asked = true;
     try {
       keys ??= relayKeys();
       const { mine } = await keys;
@@ -480,6 +483,7 @@ export function watchCamera(
   };
   const answer = async (id: string, sdp: string) => {
     drop();
+    asked = false;
     let reason: CameraTrouble = typeof RTCPeerConnection === 'undefined' ? 'unsupported' : hasAddress(sdp) ? 'unreachable' : 'hidden';
     const report = () => {
       timer = undefined;
@@ -524,8 +528,11 @@ export function watchCamera(
     else if (s.rtc === 'frame') {
       if (pc?.connectionState === 'connected') return;
       fine();
+      // Stills that come by themselves are only to bridge the wait for video.
+      if (!asked) void ask();
+      // One that was still on its way when the video started.
+      if (player) return;
       on.stream(null);
-      on.frame(null);
       on.still(s.img);
       const p = unpackPaint(s.paint);
       if (p) on.paint(p);
