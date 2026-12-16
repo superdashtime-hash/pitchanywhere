@@ -1,6 +1,6 @@
 /**
- * The camera picture on the TV. The video goes straight from the phone to the TV (WebRTC, no servers in between, so both
- * have to be on the same network). The two only need to swap one message each way to find each other: an offer from the
+ * The camera picture on the TV. The video goes straight from the phone to the TV (WebRTC), never
+ * through a server. The two only need to swap one message each way to find each other: an offer from the
  * phone and an answer from the TV. The skeleton and ball are sent as numbers and drawn on the TV, so the phone has no
  * second picture to make.
  *
@@ -99,6 +99,12 @@ export function unpackPaint(raw: unknown): Paint | null {
   }
 }
 
+/**
+ * Tells each side its address as seen from outside; no video goes there. Some TVs (Edge on Xbox) only give out a hidden
+ * local name that phones can't look up, so without this there is nothing to connect to.
+ */
+const RTC: RTCConfiguration = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
+
 const name = () => Math.random().toString(36).slice(2, 12) + Date.now().toString(36);
 
 /** Both sides send their description once, complete with addresses, instead of a trickle of small messages. */
@@ -111,7 +117,7 @@ function gathered(pc: RTCPeerConnection): Promise<void> {
       resolve();
     };
     const check = () => pc.iceGatheringState === 'complete' && done();
-    const timer = setTimeout(done, 1500);
+    const timer = setTimeout(done, 2500);
     pc.addEventListener('icegatheringstatechange', check);
   });
 }
@@ -174,7 +180,7 @@ export function shareCamera(stream: MediaStream, link: CameraLink): { paint(p: P
     pc?.close();
     pc = null;
     try {
-      const mine = new RTCPeerConnection();
+      const mine = new RTCPeerConnection(RTC);
       pc = mine;
       id = name();
       answeredBy = '';
@@ -243,7 +249,7 @@ export function shareCamera(stream: MediaStream, link: CameraLink): { paint(p: P
 export type CameraTrouble = 'unsupported' | 'hidden' | 'unreachable';
 
 /** How long a connection may take before the TV says something is wrong. */
-const TROUBLE_MS = 12_000;
+const TROUBLE_MS = 15_000;
 
 /** TV side. `onStream` and `onStill` get null when there is no picture (any more). Returns a function that ends it. */
 export function watchCamera(
@@ -274,7 +280,7 @@ export function watchCamera(
     // Only the first of several tries starts the clock.
     timer ??= setTimeout(report, reason === 'unreachable' ? TROUBLE_MS : 3000);
     try {
-      const mine = new RTCPeerConnection();
+      const mine = new RTCPeerConnection(RTC);
       pc = mine;
       let stream: MediaStream | null = null;
       mine.ontrack = (e) => {
