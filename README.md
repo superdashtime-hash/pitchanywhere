@@ -12,13 +12,18 @@ One Expo Router + TypeScript codebase ships to:
 | Tab | What it does |
 | --- | --- |
 | **Quick Setup** | Pick your space (hallway → park, or wall access), toggle makeshift equipment, **pick the skills you want to improve** (11 skills: weak foot, juggling, turns, scanning…), choose 5/15/30 min and *Ease in / Balanced / Push me*. The generator only uses drills that fit that exact space and kit, ranks them by your skill focus, keeps variety, adds a warm-up and finisher, and scales sets to your time. **Swap** or **remove** any drill in the plan. |
+| **Coach** | **Personal trainer.** A 12-question assessment (experience, age, position, up to 3 goals, juggling, weak foot, fitness, days per week, session length, space and kit) builds a **4-week program**: *Foundations → Build → Push → Test & level up*, with a tappable schedule, today's workout, personal coaching pointers and a weekly **camera form check**. Re-take the assessment any time to see how far you've come (juggles, weak foot, fitness) and build the next block. |
 | **Drills** | 18 drills, filterable by category, **skill**, saved, or what fits your setup. Each drill has a difficulty badge, required space, a substitution tip, **why it matters**, coaching cues, common mistakes, **make it easier / harder** versions, and an **animated SVG diagram** that plays step by step: the path draws itself, the ball rolls or lofts with a shadow, the player shows which way they face, plus speed (0.5×/1×/2×) and step captions. |
 | **Train** | A 5-second **Get Set** countdown, then a big work/rest ring that pulses in the last 3 seconds. **One focus cue per set** (they rotate), an optional **voice coach** that reads cues aloud (device text-to-speech), haptics on Android and Web Audio beeps on the web, a tap-to-log rep counter, the next drill's setup diagram during the transition, and the screen kept awake. After a session, rate it (*too easy / just right / too hard*) and the next generated session adapts. |
 | **Progress** | Day streak, XP, minutes, 4-week activity grid, **skill meters** (Lv 0–5 per skill) with a one-tap *train your weakest skill*, a **skill tree** (Beginner → Street Baller → Sunday League → Academy Pro) that unlocks harder makeshift challenges, and 10 badges. |
 
+**Camera form coach** (`/camera/<exercise>`): Quick Feet Taps, Skater Hops, Defensive Stance & Shuffle and Single-Leg Balance. MediaPipe Pose runs **on the device** (video is never uploaded); the app counts reps, scores form, speaks one fix at a time ("bend your knees", "knee caving in", "hips are dropping") and ends with a score, comparison with your last try, and the top pointers linked to drills that fix them. On Android the same coach runs inside a WebView of the hosted page.
+
+**Accounts & cloud sync (optional, Firebase):** email/password sign-up, sign-in, password reset and account deletion. Workouts, form checks, the coach program and settings sync to Firestore and merge across devices. Without Firebase settings the app runs fully offline and the account screen says so.
+
 New players get a short "How it works" card, and a banner lets you jump back into a loaded session. Motion respects the device's *reduce motion* setting.
 
-All data lives on the device (AsyncStorage, which is `localStorage` on the web), so the app works **offline** after the first load.
+All data lives on the device first (AsyncStorage, which is `localStorage` on the web), so the app works **offline** after the first load; signing in adds a cloud backup.
 
 ## Project structure
 
@@ -30,29 +35,44 @@ pitchanywhere/
 │   ├── (tabs)/
 │   │   ├── _layout.tsx           # Bottom tabs
 │   │   ├── index.tsx             # Quick Setup / session generator
+│   │   ├── coach.tsx             # Personal trainer: assessment, 4-week program
 │   │   ├── drills.tsx            # Drill library
 │   │   ├── train.tsx             # Timer, rep counter, session player
 │   │   └── progress.tsx          # Streaks, XP, skill tree, badges
-│   └── drill/[id].tsx            # Drill detail (pre-rendered per drill for web)
+│   ├── drill/[id].tsx            # Drill detail (pre-rendered per drill for web)
+│   ├── camera/[id].tsx           # Camera form check (pre-rendered per exercise)
+│   └── account.tsx               # Sign up / sign in / sync / delete account
 ├── components/
 │   ├── PitchDiagram.tsx          # Step-by-step animated SVG pitch renderer
 │   ├── anim.tsx                  # FadeIn / Pop / Pulse / press-scale motion helpers
 │   ├── DrillCard.tsx
+│   ├── AccountButton.tsx         # Header sign-in / synced chip
+│   ├── coach/Quiz.tsx            # 12-step assessment wizard
+│   ├── camera/PoseCoach.web.tsx  # Webcam + MediaPipe Pose + live cues
+│   ├── camera/PoseCoach.tsx      # Android: WebView of the hosted camera page
 │   ├── Icon.tsx                  # Hydration-safe Ionicons wrapper for static web
 │   └── ui.tsx                    # Screen, Card, Chip, Button, Stat, Pill…
 ├── constants/options.ts          # Spaces, equipment, categories, colours
 ├── data/
 │   ├── drills.ts                 # 18 drills + diagram coordinates
+│   ├── cameraExercises.ts        # Camera exercises + fault → advice/drill map
 │   └── skillTree.ts              # Tiers, challenges, badges
 ├── hooks/
-│   ├── useAppState.tsx           # Persistent global state (progress, plan, setup)
+│   ├── useAppState.tsx           # Persistent global state (progress, plan, setup, coach)
+│   ├── useAuth.tsx               # Firebase auth + cloud sync status
 │   └── useWorkout.ts             # Interval timer state machine
 ├── lib/
 │   ├── sessionGenerator.ts       # Space/equipment filter + time-boxed builder
 │   ├── progress.ts               # Streaks, XP, tiers, badges
 │   ├── feedback.ts               # Haptics + Web Audio cues
 │   ├── voice.ts                  # Optional spoken voice coach (expo-speech)
+│   ├── trainer.ts                # Assessment → level, focus, pointers, 4-week regimen
+│   ├── pose/                     # Pose geometry + rep/form analyzers
+│   ├── firebase.ts, firebaseAuth(.native).ts  # Lazy Firebase init
+│   ├── cloudSync.ts              # Firestore pull/merge/push
 │   ├── storage.ts, random.ts, types.ts
+├── tests/                        # node:test suites (npm test)
+├── firestore.rules, firebase.json, .env.example
 ├── assets/                       # App icon, adaptive icon layers, splash, favicon
 ├── store-assets/                 # 512² Play icon + 1024×500 feature graphic
 ├── .github/workflows/
@@ -78,7 +98,30 @@ npm run web
 npm run typecheck
 ```
 
+```bash
+npm test
+```
+
+`npm test` runs the pose-analyzer tests (synthetic skeletons: rep counting and every form fault), the coach program generator over 2,000+ answer combinations, and the cloud-merge rules.
+
 On a phone, run `npx expo start` and scan the QR code with Expo Go (every native module used is an Expo SDK package). For a standalone APK, use the `preview` EAS profile below.
+
+## Turn on accounts (Firebase), about 5 minutes
+
+1. Go to the [Firebase console](https://console.firebase.google.com), **Add project** (Analytics is not needed).
+2. **Build → Authentication → Get started → Sign-in method → Email/Password → Enable.**
+3. **Build → Firestore Database → Create database** (production mode, any region).
+4. **Firestore → Rules:** paste the contents of [`firestore.rules`](firestore.rules) and **Publish** (or run `npx firebase-tools deploy --only firestore:rules --project <id>`). They let each person read and write only their own `users/{uid}` data.
+5. **Project settings → General → Your apps → Web (`</>`)**, register an app and copy the `firebaseConfig` values.
+6. **Authentication → Settings → Authorized domains:** add `<your-user>.github.io`.
+7. In GitHub: **Settings → Secrets and variables → Actions → Variables → New repository variable**, add each of:
+   `EXPO_PUBLIC_FIREBASE_API_KEY`, `EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN`, `EXPO_PUBLIC_FIREBASE_PROJECT_ID`, `EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET`, `EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID`, `EXPO_PUBLIC_FIREBASE_APP_ID`.
+   Then re-run **Deploy web to GitHub Pages** (Actions tab → Run workflow).
+8. Locally, copy `.env.example` to `.env.local` and fill it in. For EAS Android builds, add the same six as EAS environment variables (`eas env:create`) so they are inlined into the `.aab`.
+
+The Firebase web config is not secret (it ships in every web app); the Firestore rules are what protect the data. Data layout: `users/{uid}` (setup, settings, coach program, favourites), `users/{uid}/sessions/{id}`, `users/{uid}/formChecks/{id}`.
+
+**Testing against the emulator:** `npx firebase-tools emulators:start --project demo-pitchanywhere --only auth,firestore`, then build with `EXPO_PUBLIC_FIREBASE_EMULATOR=127.0.0.1:9099:8080` plus any demo values for the other variables.
 
 ---
 

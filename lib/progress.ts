@@ -3,7 +3,18 @@ import { DRILL_MAP } from '@/data/drills';
 import { SKILLS } from '@/constants/options';
 import type { CategoryId, Difficulty, ProgressState, SessionLog, SkillId } from '@/lib/types';
 
-export const EMPTY_PROGRESS: ProgressState = { version: 1, sessions: [], favorites: [], completedChallenges: [], bonusXp: 0 };
+export const EMPTY_PROGRESS: ProgressState = { version: 1, sessions: [], favorites: [], completedChallenges: [], bonusXp: 0, formChecks: [] };
+
+/** XP for a camera form check: showing up + quality. */
+export function formCheckXp(score: number): number {
+  return 15 + Math.round(score / 10) * 2;
+}
+
+/** XP for completed makeshift challenges (derived, so it merges cleanly across devices). */
+export function challengeXp(ids: string[]): number {
+  const all = TIERS.flatMap((t) => t.challenges);
+  return ids.reduce((s, id) => s + (all.find((c) => c.id === id)?.xp ?? 0), 0);
+}
 
 export function localDate(ts: number = Date.now()): string {
   const d = new Date(ts);
@@ -63,7 +74,8 @@ export interface Totals {
 
 export function totals(p: ProgressState): Totals {
   const categories = new Set<CategoryId>();
-  let xp = p.bonusXp;
+  // bonusXp is legacy (pre-1.2 challenge XP); challenge XP is now derived from the ids.
+  let xp = challengeXp(p.completedChallenges) + (p.formChecks ?? []).reduce((sum, f) => sum + formCheckXp(f.score), 0);
   let seconds = 0;
   let reps = 0;
   for (const s of p.sessions) {

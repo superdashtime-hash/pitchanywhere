@@ -6,6 +6,8 @@ import { Pressable, Text, View } from 'react-native';
 import { Button, Card, Header, ProgressBar, Screen, SectionTitle, Stat, formatSeconds } from '@/components/ui';
 import { categoryMeta, COLORS, skillMeta } from '@/constants/options';
 import { DRILL_MAP } from '@/data/drills';
+import { CAMERA_MAP, ISSUE_ADVICE } from '@/data/cameraExercises';
+import { AccountButton } from '@/components/AccountButton';
 import { BADGES, TIERS } from '@/data/skillTree';
 import { useAppState } from '@/hooks/useAppState';
 import { computeStreaks, currentTier, earnedBadges, localDate, skillMeters, totals } from '@/lib/progress';
@@ -39,7 +41,12 @@ export default function Progress() {
 
   return (
     <Screen>
-      <Header eyebrow="Progress" title={tierInfo.tier.name} subtitle={tierInfo.tier.tagline} />
+      <View className="flex-row items-start justify-between gap-2">
+        <View className="flex-1">
+          <Header eyebrow="Progress" title={tierInfo.tier.name} subtitle={tierInfo.tier.tagline} />
+        </View>
+        <AccountButton />
+      </View>
 
       <View className="flex-row flex-wrap gap-2">
         <Stat label={streaks.trainedToday ? 'Day streak (today ✓)' : 'Day streak'} value={streaks.current} icon="flame" color={COLORS.amber} />
@@ -173,6 +180,39 @@ export default function Progress() {
           })}
         </View>
       </View>
+
+      {(progress.formChecks ?? []).length > 0 && (
+        <View className="gap-2">
+          <SectionTitle right={<Text className="text-xs text-ink-soft">Camera coach</Text>}>Form checks</SectionTitle>
+          {[...(progress.formChecks ?? [])]
+            .reverse()
+            .slice(0, 8)
+            .map((f) => {
+              const ex = CAMERA_MAP[f.exerciseId];
+              const color = f.score >= 80 ? COLORS.pitch : f.score >= 55 ? COLORS.amber : COLORS.rose;
+              return (
+                <Pressable
+                  key={f.id}
+                  onPress={() => router.push({ pathname: '/camera/[id]', params: { id: f.exerciseId } })}
+                  className="flex-row items-center gap-3 rounded-2xl border border-ink-line bg-ink-card p-3"
+                >
+                  <View className="h-11 w-11 items-center justify-center rounded-full border-2" style={{ borderColor: color }}>
+                    <Text className="text-sm font-black" style={{ color }}>
+                      {f.score}
+                    </Text>
+                  </View>
+                  <View className="flex-1">
+                    <Text className="text-sm font-bold text-white">{ex?.name ?? f.exerciseId}</Text>
+                    <Text className="text-xs text-ink-soft">
+                      {f.date} · {f.reps} {ex?.repLabel ?? 'reps'}
+                      {f.issues.length > 0 ? ` · work on: ${ISSUE_ADVICE[f.issues[0].id]?.title ?? f.issues[0].id}` : ' · clean form'}
+                    </Text>
+                  </View>
+                </Pressable>
+              );
+            })}
+        </View>
+      )}
 
       <View className="gap-2">
         <SectionTitle>Recent sessions</SectionTitle>

@@ -1,13 +1,13 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { DRILL_MAP } from '@/data/drills';
-import { TIERS } from '@/data/skillTree';
 import { computeStreaks, EMPTY_PROGRESS, localDate, sessionXp } from '@/lib/progress';
 import { uid } from '@/lib/random';
 import { KEYS, loadJSON, saveJSON } from '@/lib/storage';
 import { setSoundEnabled } from '@/lib/feedback';
 import { setVoiceEnabled } from '@/lib/voice';
-import type { CategoryId, Challenge, EquipmentId, ProgressState, SessionLog, SessionPlan, SkillId, SpaceId } from '@/lib/types';
+import { generateRegimen } from '@/lib/trainer';
+import type { Assessment, CategoryId, Challenge, EquipmentId, FormCheckLog, ProgressState, Regimen, SessionLog, SessionPlan, SkillId, SpaceId, TrainerProfile } from '@/lib/types';
 
 export interface SetupPrefs {
   space: SpaceId;
@@ -25,6 +25,21 @@ export interface Settings {
 
 const DEFAULT_SETUP: SetupPrefs = { space: 'living', equipment: ['soft', 'markers'], minutes: 15, focus: [], challenge: 'balanced' };
 const DEFAULT_SETTINGS: Settings = { sound: true, voice: false, seenIntro: false };
+
+export interface TrainerState {
+  profile: TrainerProfile | null;
+  regimen: Regimen | null;
+}
+
+const EMPTY_TRAINER: TrainerState = { profile: null, regimen: null };
+
+/** Everything that syncs to the cloud. */
+export interface SyncedData {
+  progress: ProgressState;
+  setup: SetupPrefs;
+  settings: Settings;
+  trainer: TrainerState;
+}
 
 export interface CompletedSessionInput {
   plan: SessionPlan;
@@ -47,6 +62,15 @@ interface AppState {
   completeChallenge: (challengeId: string) => void;
   logSession: (input: CompletedSessionInput) => SessionLog;
   resetProgress: () => void;
+  trainer: TrainerState;
+  /** Save quiz answers. First time (or newProgram) builds a fresh 4-week program. */
+  saveAssessment: (a: Assessment, name: string | undefined, newProgram: boolean) => void;
+  resetTrainer: () => void;
+  logFormCheck: (log: FormCheckLog) => void;
+  /** Bumps on every change to synced data (cloud sync watches it). */
+  dataVersion: number;
+  exportData: () => SyncedData;
+  importData: (d: SyncedData) => void;
 }
 
 const Ctx = createContext<AppState | null>(null);
@@ -61,15 +85,23 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   settingsRef.current = settings;
   const progressRef = useRef(progress);
   progressRef.current = progress;
+  const [trainer, setTrainer] = useState<TrainerState>(EMPTY_TRAINER);
+  const trainerRef = useRef(trainer);
+  trainerRef.current = trainer;
+  const setupRef = useRef(setup);
+  setupRef.current = setup;
+  const [dataVersion, setDataVersion] = useState(0);
+  const bump = useCallback(() => setDataVersion((v) => v + 1), []);
 
   useEffect(() => {
     let alive = true;
     (async () => {
-      const [p, s, a, st] = await Promise.all([
+      const [p, s, a, st, tr] = await Promise.all([
         loadJSON<ProgressState>(KEYS.progress, EMPTY_PROGRESS),
         loadJSON<SetupPrefs>(KEYS.setup, DEFAULT_SETUP),
         loadJSON<SessionPlan | null>(KEYS.activePlan, null),
         loadJSON<Settings>(KEYS.settings, DEFAULT_SETTINGS),
+        loadJSON<TrainerState>(KEYS.trainer, EMPTY_TRAINER),
       ]);
       if (!alive) return;
       const merged = { ...DEFAULT_SETTINGS, ...st };
@@ -78,6 +110,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       setVoiceEnabled(merged.voice);
       setProgress({ ...EMPTY_PROGRESS, ...p });
       setSetupState({ ...DEFAULT_SETUP, ...s });
+      setTrainer({ ...EMPTY_TRAINER, ...tr });
       // Drop stale plans that reference drills removed in an update.
       setActivePlan(a && a.blocks.every((b) => DRILL_MAP[b.drillId]) ? a : null);
       setReady(true);
@@ -87,11 +120,25 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const commitProgress = useCallback((next: ProgressState) => {
-    progressRef.current = next;
-    setProgress(next);
-    void saveJSON(KEYS.progress, next);
-  }, []);
+  const commitProgress = useCallback(
+    (next: ProgressState) => {
+      progressRef.current = next;
+      setProgress(next);
+      void saveJSON(KEYS.progress, next);
+      bump();
+    },
+    [bump],
+  );
+
+  const commitTrainer = useCallback(
+    (next: TrainerState) => {
+      trainerRef.current = next;
+      setTrainer(next);
+      void saveJSON(KEYS.trainer, next);
+      bump();
+    },
+    [bump],
+  );
 
   const setSettings = useCallback((patch: Partial<Settings>) => {
     const next = { ...settingsRef.current, ...patch };
@@ -100,12 +147,18 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     setSoundEnabled(next.sound);
     setVoiceEnabled(next.voice);
     void saveJSON(KEYS.settings, next);
-  }, []);
+    bump();
+  }, [bump]);
 
-  const setSetup = useCallback((s: SetupPrefs) => {
-    setSetupState(s);
-    void saveJSON(KEYS.setup, s);
-  }, []);
+  const setSetup = useCallback(
+    (s: SetupPrefs) => {
+      setupRef.current = s;
+      setSetupState(s);
+      void saveJSON(KEYS.setup, s);
+      bump();
+    },
+    [bump],
+  );
 
   const startPlan = useCallback((p: SessionPlan) => {
     setActivePlan(p);
@@ -130,8 +183,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     (challengeId: string) => {
       const p = progressRef.current;
       if (p.completedChallenges.includes(challengeId)) return;
-      const ch = TIERS.flatMap((t) => t.challenges).find((c) => c.id === challengeId);
-      commitProgress({ ...p, completedChallenges: [...p.completedChallenges, challengeId], bonusXp: p.bonusXp + (ch?.xp ?? 0) });
+      commitProgress({ ...p, completedChallenges: [...p.completedChallenges, challengeId] });
     },
     [commitProgress],
   );
@@ -156,16 +208,83 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         usedWall: drillIds.some((id) => DRILL_MAP[id]?.needs.wall),
       };
       commitProgress({ ...p, sessions: [...p.sessions, log] });
+      // Tick off the trainer program day this session belonged to.
+      const t = trainerRef.current;
+      if (plan.regimenDayId && t.regimen) {
+        commitTrainer({
+          ...t,
+          regimen: { ...t.regimen, days: t.regimen.days.map((d) => (d.id === plan.regimenDayId ? { ...d, completedAt: d.completedAt ?? Date.now() } : d)) },
+        });
+      }
       return log;
     },
-    [commitProgress],
+    [commitProgress, commitTrainer],
   );
 
   const resetProgress = useCallback(() => commitProgress(EMPTY_PROGRESS), [commitProgress]);
 
+  const saveAssessment = useCallback(
+    (a: Assessment, name: string | undefined, newProgram: boolean) => {
+      const t = trainerRef.current;
+      const profile: TrainerProfile = { name: name?.trim() || t.profile?.name, assessments: [...(t.profile?.assessments ?? []), a] };
+      const regimen = newProgram || !t.regimen ? generateRegimen(a, profile.name) : t.regimen;
+      commitTrainer({ profile, regimen });
+      // Align Quick Setup with the user's usual space and kit.
+      setSetup({ ...setupRef.current, space: a.space, equipment: a.equipment, minutes: a.minutes, focus: a.goals.slice(0, 3) });
+    },
+    [commitTrainer, setSetup],
+  );
+
+  const resetTrainer = useCallback(() => commitTrainer(EMPTY_TRAINER), [commitTrainer]);
+
+  const logFormCheck = useCallback(
+    (log: FormCheckLog) => {
+      const p = progressRef.current;
+      commitProgress({ ...p, formChecks: [...(p.formChecks ?? []), log] });
+      const t = trainerRef.current;
+      if (log.regimenDayId && t.regimen) {
+        commitTrainer({
+          ...t,
+          regimen: { ...t.regimen, days: t.regimen.days.map((d) => (d.id === log.regimenDayId ? { ...d, cameraDoneAt: d.cameraDoneAt ?? log.finishedAt } : d)) },
+        });
+      }
+    },
+    [commitProgress, commitTrainer],
+  );
+
+  const exportData = useCallback(
+    (): SyncedData => ({ progress: progressRef.current, setup: setupRef.current, settings: settingsRef.current, trainer: trainerRef.current }),
+    [],
+  );
+
+  /** Replace local data (after a cloud merge) without bumping dataVersion back to the cloud. */
+  const importData = useCallback((d: SyncedData) => {
+    progressRef.current = d.progress;
+    setProgress(d.progress);
+    void saveJSON(KEYS.progress, d.progress);
+    setupRef.current = d.setup;
+    setSetupState(d.setup);
+    void saveJSON(KEYS.setup, d.setup);
+    const st = { ...settingsRef.current, ...d.settings };
+    settingsRef.current = st;
+    setSettingsState(st);
+    setSoundEnabled(st.sound);
+    setVoiceEnabled(st.voice);
+    void saveJSON(KEYS.settings, st);
+    trainerRef.current = d.trainer;
+    setTrainer(d.trainer);
+    void saveJSON(KEYS.trainer, d.trainer);
+  }, []);
+
   const value = useMemo<AppState>(
-    () => ({ ready, progress, setup, activePlan, settings, setSettings, setSetup, startPlan, clearPlan, toggleFavorite, completeChallenge, logSession, resetProgress }),
-    [ready, progress, setup, activePlan, settings, setSettings, setSetup, startPlan, clearPlan, toggleFavorite, completeChallenge, logSession, resetProgress],
+    () => ({
+      ready, progress, setup, activePlan, settings, setSettings, setSetup, startPlan, clearPlan, toggleFavorite, completeChallenge, logSession, resetProgress,
+      trainer, saveAssessment, resetTrainer, logFormCheck, dataVersion, exportData, importData,
+    }),
+    [
+      ready, progress, setup, activePlan, settings, setSettings, setSetup, startPlan, clearPlan, toggleFavorite, completeChallenge, logSession, resetProgress,
+      trainer, saveAssessment, resetTrainer, logFormCheck, dataVersion, exportData, importData,
+    ],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

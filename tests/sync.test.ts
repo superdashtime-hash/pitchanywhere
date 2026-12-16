@@ -1,0 +1,65 @@
+/// <reference types="node" />
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import type { SyncedData } from '@/hooks/useAppState';
+import { mergeData, type CloudSnapshot } from '@/lib/cloudSync';
+import { EMPTY_PROGRESS } from '@/lib/progress';
+import { generateRegimen } from '@/lib/trainer';
+import type { Assessment, SessionLog } from '@/lib/types';
+
+const a: Assessment = {
+  takenAt: 1, experience: 'new', age: 'adult', position: 'unsure', goals: ['juggling'], juggles: '0-5', weakFoot: 1,
+  fitness: 'low', daysPerWeek: 2, minutes: 10, space: 'hallway', equipment: [],
+};
+const log = (id: string, t: number): SessionLog => ({
+  id, date: '2026-01-01', finishedAt: t, seconds: 60, xp: 10, reps: 0, drillIds: [], categories: [], usedSoftBall: false, usedWall: false,
+});
+const local = (over: Partial<SyncedData> = {}): SyncedData => ({
+  progress: { ...EMPTY_PROGRESS, sessions: [log('a', 1), log('b', 3)], favorites: ['x'] },
+  setup: { space: 'living', equipment: [], minutes: 15, focus: [], challenge: 'balanced' },
+  settings: { sound: true, voice: false, seenIntro: true },
+  trainer: { profile: null, regimen: null },
+  ...over,
+});
+
+test('signing in on a fresh cloud keeps everything on the device', () => {
+  const l = local();
+  const m = mergeData(l, { doc: null, sessions: [], formChecks: [] });
+  assert.deepEqual(m.progress.sessions.map((s) => s.id), ['a', 'b']);
+  assert.deepEqual(m.setup, l.setup);
+});
+
+test('sessions and favourites are unions; cloud restores setup and coach', () => {
+  const regimen = generateRegimen(a, 'Kai', 5);
+  const cloud: CloudSnapshot = {
+    doc: {
+      schema: 1, updatedAt: 9, setup: { space: 'park', equipment: ['ball'], minutes: 30, focus: [], challenge: 'hard' },
+      settings: { sound: false, voice: true, seenIntro: true }, trainer: { profile: { name: 'Kai', assessments: [a] }, regimen },
+      favorites: ['y'], completedChallenges: ['c1'],
+    },
+    sessions: [log('b', 3), log('c', 2)],
+    formChecks: [],
+  };
+  const m = mergeData(local(), cloud);
+  assert.deepEqual(m.progress.sessions.map((s) => s.id), ['a', 'c', 'b']);
+  assert.deepEqual(m.progress.favorites.sort(), ['x', 'y']);
+  assert.deepEqual(m.progress.completedChallenges, ['c1']);
+  assert.equal(m.setup.space, 'park');
+  assert.equal(m.settings.voice, true);
+  assert.equal(m.trainer.profile?.name, 'Kai');
+});
+
+test('same program on two devices keeps completed days from both', () => {
+  const r = generateRegimen(a, undefined, 7);
+  const mine = { ...r, days: r.days.map((d, i) => (i === 0 ? { ...d, completedAt: 100 } : d)) };
+  const theirs = { ...r, days: r.days.map((d, i) => (i === 1 ? { ...d, completedAt: 200, cameraDoneAt: 201 } : d)) };
+  const profile = { assessments: [a] };
+  const m = mergeData(local({ trainer: { profile, regimen: mine } }), {
+    doc: { schema: 1, updatedAt: 1, setup: local().setup, settings: local().settings, trainer: { profile, regimen: theirs }, favorites: [], completedChallenges: [] },
+    sessions: [], formChecks: [],
+  });
+  assert.equal(m.trainer.regimen?.days[0].completedAt, 100);
+  assert.equal(m.trainer.regimen?.days[1].completedAt, 200);
+  assert.equal(m.trainer.regimen?.days[1].cameraDoneAt, 201);
+});

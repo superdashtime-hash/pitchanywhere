@@ -23,6 +23,7 @@ export default function TabsLayout() {
       }}
     >
       <Tabs.Screen name="index" options={{ title: 'Quick Setup', tabBarIcon: icon('flash-outline', 'flash') }} />
+      <Tabs.Screen name="coach" options={{ title: 'Coach', tabBarIcon: icon('person-outline', 'person') }} />
       <Tabs.Screen name="drills" options={{ title: 'Drills', tabBarIcon: icon('library-outline', 'library') }} />
       <Tabs.Screen name="train" options={{ title: 'Train', tabBarIcon: icon('stopwatch-outline', 'stopwatch') }} />
       <Tabs.Screen name="progress" options={{ title: 'Progress', tabBarIcon: icon('trophy-outline', 'trophy') }} />

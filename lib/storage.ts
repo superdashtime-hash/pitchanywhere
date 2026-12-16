@@ -34,4 +34,5 @@ export const KEYS = {
   activePlan: 'pitchanywhere.activePlan.v1',
   setup: 'pitchanywhere.setup.v1',
   settings: 'pitchanywhere.settings.v1',
+  trainer: 'pitchanywhere.trainer.v1',
 } as const;

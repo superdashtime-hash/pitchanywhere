@@ -46,3 +46,7 @@ google-play-service-account.json
 *.aab
 *.apk
 dist-android/
+
+# Firebase emulator logs
+*-debug.log
+.firebase/

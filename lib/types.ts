@@ -109,6 +109,8 @@ export interface SessionPlan {
   minutes: number;
   focus?: SkillId[];
   challenge?: Challenge;
+  /** Set when the plan is a day of the personal trainer program. */
+  regimenDayId?: string;
   blocks: SessionBlock[];
 }
 
@@ -132,4 +134,82 @@ export interface ProgressState {
   favorites: string[];
   completedChallenges: string[];
   bonusXp: number;
+  /** Camera form-check results. */
+  formChecks?: FormCheckLog[];
+}
+
+// ───────────────────────── Personal trainer ─────────────────────────
+
+export type Experience = 'new' | 'casual' | 'team' | 'competitive';
+export type AgeGroup = 'u12' | 'teen' | 'adult' | '35plus';
+export type Position = 'attacker' | 'midfielder' | 'defender' | 'unsure';
+export type JuggleBand = '0-5' | '6-20' | '21-50' | '50+';
+export type FitnessBand = 'low' | 'ok' | 'high';
+
+/** Answers to the trainer questionnaire. */
+export interface Assessment {
+  takenAt: number;
+  experience: Experience;
+  age: AgeGroup;
+  position: Position;
+  goals: SkillId[];
+  juggles: JuggleBand;
+  /** 1 (can't use it) … 5 (as good as my strong foot). */
+  weakFoot: number;
+  fitness: FitnessBand;
+  daysPerWeek: number;
+  minutes: number;
+  space: SpaceId;
+  equipment: EquipmentId[];
+}
+
+export interface TrainerProfile {
+  name?: string;
+  /** First assessment is the baseline; later ones are re-assessments. */
+  assessments: Assessment[];
+}
+
+export interface RegimenDay {
+  id: string;
+  week: number; // 1..4
+  day: number; // 1..daysPerWeek
+  theme: string;
+  focus: SkillId[];
+  challenge: Challenge;
+  plan: SessionPlan;
+  /** Optional camera form check to do on this day. */
+  cameraExerciseId?: string;
+  completedAt?: number;
+  cameraDoneAt?: number;
+}
+
+export interface Regimen {
+  id: string;
+  createdAt: number;
+  weeks: number;
+  daysPerWeek: number;
+  days: RegimenDay[];
+  /** Personalised coaching pointers derived from the assessment. */
+  pointers: string[];
+  focusSkills: SkillId[];
+}
+
+// ───────────────────────── Camera form coach ─────────────────────────
+
+export interface FormIssueCount {
+  id: string;
+  count: number;
+}
+
+export interface FormCheckLog {
+  id: string;
+  exerciseId: string;
+  date: string;
+  finishedAt: number;
+  seconds: number;
+  reps: number;
+  /** 0..100: share of tracked time with good form. */
+  score: number;
+  issues: FormIssueCount[];
+  regimenDayId?: string;
 }
