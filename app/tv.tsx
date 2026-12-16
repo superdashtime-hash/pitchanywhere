@@ -74,7 +74,8 @@ export default function Tv() {
   return (
     <View className="flex-1 bg-ink">
       <Stack.Screen options={{ title: 'PitchAnywhere TV', headerShown: false }} />
-      {got && !lost ? (
+      {/* Sizes depend on the screen, and the prebuilt page doesn't know it: draw nothing until mounted. */}
+      {mode === null ? null : got && !lost ? (
         <Show view={got.view} since={Math.max(0, now - got.since)} />
       ) : (
         <Waiting
@@ -176,6 +177,35 @@ function Show({ view, since }: { view: CastView; since: number }) {
         <Text className="text-center text-slate-200" style={{ fontSize: 28 * u, lineHeight: 40 * u }}>
           Open a drill or start a workout on your phone and it shows up here.
         </Text>
+      </View>
+    );
+  }
+
+  if (view.kind === 'done') {
+    return (
+      <View className="flex-1 items-center justify-center" style={{ padding: 40 * u, gap: 32 * u }}>
+        <Text className="text-center font-black text-white" style={{ fontSize: 72 * u, lineHeight: 88 * u }}>
+          {view.title}
+        </Text>
+        {view.stats && view.stats.length > 0 && (
+          <View className="flex-row flex-wrap justify-center" style={{ gap: 24 * u }}>
+            {view.stats.map((s) => (
+              <View key={s.label} className="items-center rounded-3xl bg-ink-card" style={{ minWidth: 240 * u, paddingHorizontal: 32 * u, paddingVertical: 20 * u }}>
+                <Text className="font-black text-pitch" style={{ fontSize: 88 * u, lineHeight: 104 * u, fontVariant: ['tabular-nums'] }}>
+                  {s.value}
+                </Text>
+                <Text className="font-bold uppercase text-ink-soft" style={{ fontSize: 24 * u, lineHeight: 32 * u }}>
+                  {s.label}
+                </Text>
+              </View>
+            ))}
+          </View>
+        )}
+        {view.lines && view.lines.length > 0 && (
+          <Text className="text-center text-slate-200" style={{ fontSize: 28 * u, lineHeight: 42 * u }}>
+            {view.lines.join('   ')}
+          </Text>
+        )}
       </View>
     );
   }
