@@ -52,9 +52,9 @@ export default function DrillLibrary() {
       </View>
 
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerClassName="gap-2">
-        <FilterChip label="All" on={category === 'all'} onPress={() => setCategory('all')} />
+        <FilterChip role="radio" label="All" on={category === 'all'} onPress={() => setCategory('all')} />
         {CATEGORIES.map((c) => (
-          <FilterChip key={c.id} label={c.short} color={c.color} on={category === c.id} onPress={() => setCategory(c.id)} />
+          <FilterChip role="radio" key={c.id} label={c.short} color={c.color} on={category === c.id} onPress={() => setCategory(c.id)} />
         ))}
       </ScrollView>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerClassName="gap-2">
@@ -89,11 +89,11 @@ export default function DrillLibrary() {
   );
 }
 
-function FilterChip({ label, on, onPress, color = COLORS.pitch, icon }: { label: string; on: boolean; onPress: () => void; color?: string; icon?: 'bookmark' | 'funnel' }) {
+function FilterChip({ label, on, onPress, color = COLORS.pitch, icon, role = 'checkbox' }: { label: string; on: boolean; onPress: () => void; color?: string; icon?: 'bookmark' | 'funnel'; role?: 'checkbox' | 'radio' }) {
   return (
     <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ selected: on }}
+      accessibilityRole={role}
+      aria-checked={on}
       onPress={onPress}
       className="flex-row items-center gap-1 rounded-full border px-3 py-1.5"
       style={{ borderColor: on ? color : COLORS.line, backgroundColor: on ? `${color}26` : 'transparent' }}

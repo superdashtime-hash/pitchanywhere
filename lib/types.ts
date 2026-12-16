@@ -70,6 +70,8 @@ export interface Drill {
   needs: DrillNeeds;
   /** Too risky indoors with a regulation ball: requires the soft substitute when inside. */
   indoorNeedsSoftBall?: boolean;
+  /** Only works with socks / a tennis ball / paper, wherever you are. */
+  needsSoftBall?: boolean;
   substitutionTip: string;
   cues: string[];
   mistakes: string[];

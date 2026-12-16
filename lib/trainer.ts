@@ -1,7 +1,7 @@
 import { CAMERA_EXERCISES } from '@/data/cameraExercises';
 import { DRILL_MAP } from '@/data/drills';
 import { seededRandom, uid } from '@/lib/random';
-import { generateSession, fittingDrills } from '@/lib/sessionGenerator';
+import { generateSession, fittingDrills, kitFor } from '@/lib/sessionGenerator';
 import { SKILLS } from '@/constants/options';
 import type { Assessment, Challenge, Difficulty, JuggleBand, Regimen, RegimenDay, SkillId } from '@/lib/types';
 
@@ -53,15 +53,25 @@ export function focusSkills(a: Assessment): SkillId[] {
 /** Personal, rule-based coaching pointers from the questionnaire. */
 export function pointersFor(a: Assessment, name?: string): string[] {
   const p: string[] = [];
-  const who = name ? `${name}, ` : '';
+  const kit = kitFor(a.space, a.equipment);
   const lvl = levelName(levelScore(a));
-  p.push(`${who}you're starting at ${lvl} level. Week 1 is about clean technique, so go slow and be precise before you go fast.`);
+  p.push(`${name ? `${name}, you’re` : 'You’re'} starting at ${lvl} level. Week 1 is about clean technique, so go slow and be precise before you go fast.`);
   if (a.weakFoot <= 2) p.push('Your weak foot is your biggest opportunity. Every session includes weak-foot reps. Expect it to feel awkward for 2–3 weeks: that’s the learning happening.');
-  if (JUGGLE_RANK[a.juggles] <= 1) p.push('Juggling builds the soft touch everything else relies on. Start with rolled-up socks: they fall slowly and give you time.');
-  if (JUGGLE_RANK[a.juggles] >= 3) p.push('With 50+ juggles your touch is strong. Try juggling a tennis ball to sharpen it further.');
+  if (JUGGLE_RANK[a.juggles] <= 1) {
+    const start = kit.soft
+      ? 'Start with rolled-up socks: they fall slowly and give you time.'
+      : kit.anyBall
+        ? 'Start with one touch and a catch, then add a touch at a time.'
+        : 'When you can get a ball, start with one touch and a catch.';
+    p.push(`Juggling builds the soft touch everything else relies on. ${start}`);
+  }
+  if (JUGGLE_RANK[a.juggles] >= 3) p.push(`With 50+ juggles your touch is strong. ${kit.soft ? 'Try juggling a tennis ball' : 'Try juggling with your weak foot only'} to sharpen it further.`);
   if (a.fitness === 'low') p.push('Your fitness will climb fast with short, frequent sessions. Rest fully between sets; quality beats exhaustion.');
   if (a.position === 'attacker') p.push('Attackers win games in the box: finish every dribbling drill with a shot or a pass into a target.');
-  if (a.position === 'midfielder') p.push('Midfielders live by scanning. Look over your shoulder before every wall pass, even when training alone.');
+  if (a.position === 'midfielder') {
+    const cue = !kit.anyBall ? 'change of direction' : kit.wall ? 'wall pass' : 'touch';
+    p.push(`Midfielders live by scanning. Look over your shoulder before every ${cue}, even when training alone.`);
+  }
   if (a.position === 'defender') p.push('Defending is footwork and patience. The camera stance check will tell you if you’re low and wide enough.');
   if (a.age === 'u12') p.push('Keep sessions fun and short. Stop when your technique gets sloppy, and always train with a grown-up nearby for the sprint drills.');
   if (a.age === '35plus') p.push('Warm up for 3–5 minutes before every session and build intensity gradually to protect hamstrings and calves.');

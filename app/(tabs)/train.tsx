@@ -472,7 +472,7 @@ function IconToggle({ on, icon, label, onPress }: { on: boolean; icon: IconName;
   return (
     <Pressable
       accessibilityRole="switch"
-      accessibilityState={{ checked: on }}
+      aria-checked={on}
       accessibilityLabel={label}
       onPress={onPress}
       className={`rounded-full border p-2 ${on ? 'border-pitch bg-pitch/15' : 'border-ink-line'}`}

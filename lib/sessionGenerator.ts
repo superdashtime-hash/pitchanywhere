@@ -18,23 +18,31 @@ export interface GeneratorInput {
   seed?: number;
 }
 
+/** What the user can actually train with, given their space and kit. */
+export function kitFor(space: SpaceId, equipment: EquipmentId[]) {
+  const noBall = equipment.includes('none');
+  const soft = !noBall && equipment.includes('soft');
+  return {
+    soft,
+    anyBall: soft || (!noBall && equipment.includes('ball')),
+    markers: equipment.includes('markers'),
+    wall: equipment.includes('wall') || space === 'wall',
+  };
+}
+
 /** Whether a drill can be done in this exact space with this exact equipment. */
 export function drillFits(drill: Drill, space: SpaceId, equipment: EquipmentId[]): boolean {
   const spaceMeta = SPACES.find((s) => s.id === space)!;
   if (SIZE_RANK[spaceMeta.size] < SIZE_RANK[drill.minSpace]) return false;
 
-  const noBall = equipment.includes('none');
-  const hasReg = !noBall && equipment.includes('ball');
-  const hasSoft = !noBall && equipment.includes('soft');
-  const hasMarkers = equipment.includes('markers');
-  const hasWall = equipment.includes('wall') || space === 'wall';
-
-  if (drill.needs.ball && !hasReg && !hasSoft) return false;
-  if (drill.needs.markers && !hasMarkers) return false;
-  if (drill.needs.wall && !hasWall) return false;
+  const kit = kitFor(space, equipment);
+  if (drill.needs.ball && !kit.anyBall) return false;
+  if (drill.needsSoftBall && !kit.soft) return false;
+  if (drill.needs.markers && !kit.markers) return false;
+  if (drill.needs.wall && !kit.wall) return false;
 
   const indoor = space === 'hallway' || space === 'living';
-  if (drill.needs.ball && drill.indoorNeedsSoftBall && indoor && !hasSoft) return false;
+  if (drill.needs.ball && drill.indoorNeedsSoftBall && indoor && !kit.soft) return false;
   return true;
 }
 

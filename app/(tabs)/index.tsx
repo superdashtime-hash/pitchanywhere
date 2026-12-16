@@ -97,7 +97,7 @@ export default function QuickSetup() {
               <Pressable
                 key={s.id}
                 accessibilityRole="radio"
-                accessibilityState={{ selected: on }}
+                aria-checked={on}
                 onPress={() => update({ space: s.id })}
                 className={`min-w-[47%] flex-1 gap-1 rounded-xl border p-3 active:opacity-80 ${on ? 'border-pitch bg-pitch/15' : 'border-ink-line bg-ink-card'}`}
               >
@@ -139,7 +139,7 @@ export default function QuickSetup() {
               <Pressable
                 key={sk.id}
                 accessibilityRole="checkbox"
-                accessibilityState={{ checked: on }}
+                aria-checked={on}
                 accessibilityHint={possible ? undefined : 'No drill for this skill fits your space and kit yet'}
                 onPress={() => toggleSkill(sk.id)}
                 className={`flex-row items-center gap-1.5 rounded-full border px-3 py-2 ${on ? 'border-pitch bg-pitch/20' : 'border-ink-line bg-ink-card'} ${possible ? '' : 'opacity-50'}`}
@@ -254,7 +254,7 @@ function Segment({ on, onPress, big, small, icon }: { on: boolean; onPress: () =
   return (
     <Pressable
       accessibilityRole="radio"
-      accessibilityState={{ selected: on }}
+      aria-checked={on}
       onPress={onPress}
       className={`flex-1 items-center rounded-xl border px-1 py-3 ${on ? 'border-pitch bg-pitch/15' : 'border-ink-line bg-ink-card'}`}
     >

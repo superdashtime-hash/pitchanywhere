@@ -144,7 +144,8 @@ export default function Progress() {
                       disabled={!unlocked || done}
                       onPress={() => completeChallenge(c.id)}
                       accessibilityRole="checkbox"
-                      accessibilityState={{ checked: done, disabled: !unlocked }}
+                      aria-checked={done}
+                      aria-disabled={!unlocked}
                       className={`flex-row items-start gap-2 rounded-xl p-2 ${unlocked ? 'bg-ink/60' : 'opacity-50'}`}
                     >
                       <Ionicons name={done ? 'checkmark-circle' : unlocked ? 'ellipse-outline' : 'lock-closed-outline'} size={18} color={done ? COLORS.pitch : COLORS.soft} />

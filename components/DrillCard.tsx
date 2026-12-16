@@ -8,7 +8,7 @@ import type { Drill } from '@/lib/types';
 
 export function equipmentSummary(drill: Drill): string {
   const parts: string[] = [];
-  if (drill.needs.ball) parts.push(drill.indoorNeedsSoftBall ? 'Ball (soft indoors)' : 'Any ball');
+  if (drill.needs.ball) parts.push(drill.needsSoftBall ? 'Socks or soft ball' : drill.indoorNeedsSoftBall ? 'Ball (soft indoors)' : 'Any ball');
   if (drill.needs.markers) parts.push('Markers');
   if (drill.needs.wall) parts.push('Wall');
   return parts.length ? parts.join(' · ') : 'No equipment';

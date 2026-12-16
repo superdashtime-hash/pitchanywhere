@@ -6,7 +6,7 @@ import { EQUIPMENT, SKILLS, SPACES } from '@/constants/options';
 import { CAMERA_MAP } from '@/data/cameraExercises';
 import { DRILL_MAP } from '@/data/drills';
 import { planSeconds } from '@/lib/sessionGenerator';
-import { assessmentChanges, focusSkills, generateRegimen, nextDay, regimenProgress } from '@/lib/trainer';
+import { assessmentChanges, focusSkills, generateRegimen, nextDay, pointersFor, regimenProgress } from '@/lib/trainer';
 import type { AgeGroup, Assessment, Experience, FitnessBand, JuggleBand } from '@/lib/types';
 
 const base: Assessment = {
@@ -66,4 +66,20 @@ test('describes improvements between check-ins', () => {
   const later: Assessment = { ...base, juggles: '21-50', weakFoot: 4, fitness: 'high' };
   const c = assessmentChanges(base, later);
   assert.ok(c.length >= 3, c.join(' | '));
+});
+
+test('programs and pointers only use kit the user has', () => {
+  const ballOnly: Assessment = { ...base, goals: ['juggling'], equipment: ['ball', 'markers'] };
+  for (const space of SPACES.map((s) => s.id)) for (let seed = 0; seed < 20; seed++) {
+    const r = generateRegimen({ ...ballOnly, space }, undefined, seed);
+    for (const d of r.days) for (const b of d.plan.blocks) assert.ok(!DRILL_MAP[b.drillId].needsSoftBall, `${b.drillId} needs socks`);
+  }
+  assert.doesNotMatch(pointersFor(ballOnly).join(' '), /socks|tennis ball|wall pass/);
+  assert.match(pointersFor({ ...base, equipment: ['soft', 'wall'] }).join(' '), /socks.*wall pass/);
+  assert.doesNotMatch(pointersFor({ ...base, equipment: ['none', 'wall'] }).join(' '), /socks|wall pass/);
+});
+
+test('the first pointer is capitalised with or without a name', () => {
+  assert.match(pointersFor(base)[0], /^You’re starting/);
+  assert.match(pointersFor(base, 'Sam')[0], /^Sam, you’re starting/);
 });

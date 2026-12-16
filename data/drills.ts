@@ -14,6 +14,7 @@ const BASE_DRILLS: BaseDrill[] = [
     summary: 'Build soft feet by juggling a rolled-up pair of socks through a laces → thigh → laces ladder.',
     minSpace: 'hallway',
     needs: { ball: true, markers: false, wall: false },
+    needsSoftBall: true,
     substitutionTip:
       'Roll two pairs of socks into one tight ball. It drops slowly, which buys you reaction time and won’t break anything.',
     cues: [

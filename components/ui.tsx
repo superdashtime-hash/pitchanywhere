@@ -67,7 +67,8 @@ export function Chip({
       <Pressable
         {...press.handlers}
         accessibilityRole="checkbox"
-        accessibilityState={{ checked: selected, disabled }}
+        aria-checked={selected}
+        aria-disabled={disabled}
         disabled={disabled}
         onPress={onPress}
         className={`flex-row items-center gap-3 rounded-xl border px-3 py-2.5 ${

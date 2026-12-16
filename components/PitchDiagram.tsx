@@ -447,7 +447,7 @@ function Toggle({ label, color, on, onPress }: { label: string; color: string; o
   return (
     <Pressable
       accessibilityRole="switch"
-      accessibilityState={{ checked: on }}
+      aria-checked={on}
       onPress={onPress}
       className={`flex-row items-center gap-1.5 rounded-full border px-3 py-1.5 ${on ? 'border-transparent bg-ink-line' : 'border-ink-line'}`}
     >

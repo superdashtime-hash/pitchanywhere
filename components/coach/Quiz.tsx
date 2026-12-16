@@ -40,7 +40,7 @@ function Choice<T extends string | number>({ options, value, onChange }: { optio
           <Pressable
             key={String(o.value)}
             accessibilityRole="radio"
-            accessibilityState={{ selected: on }}
+            aria-checked={on}
             onPress={() => onChange(o.value)}
             className={`flex-row items-center gap-3 rounded-xl border p-3 active:opacity-80 ${on ? 'border-pitch bg-pitch/15' : 'border-ink-line bg-ink-card'}`}
           >
@@ -158,7 +158,8 @@ export function Quiz({
               <Pressable
                 key={s.id}
                 accessibilityRole="checkbox"
-                accessibilityState={{ checked: on, disabled: full }}
+                aria-checked={on}
+                aria-disabled={full}
                 disabled={full}
                 onPress={() => set({ goals: on ? d.goals.filter((g) => g !== s.id) : [...d.goals, s.id] })}
                 className={`flex-row items-center gap-1.5 rounded-full border px-3 py-2 ${on ? 'border-pitch bg-pitch/20' : 'border-ink-line bg-ink-card'} ${full ? 'opacity-40' : ''}`}
@@ -225,7 +226,7 @@ export function Quiz({
             <Pressable
               key={n}
               accessibilityRole="radio"
-              accessibilityState={{ selected: d.daysPerWeek === n }}
+              aria-checked={d.daysPerWeek === n}
               onPress={() => set({ daysPerWeek: n })}
               className={`flex-1 items-center rounded-xl border py-4 ${d.daysPerWeek === n ? 'border-pitch bg-pitch/15' : 'border-ink-line bg-ink-card'}`}
             >
@@ -266,7 +267,7 @@ export function Quiz({
               <Pressable
                 key={e.id}
                 accessibilityRole="checkbox"
-                accessibilityState={{ checked: on }}
+                aria-checked={on}
                 onPress={() => toggleEq(e.id)}
                 className={`flex-row items-center gap-3 rounded-xl border p-3 ${on ? 'border-pitch bg-pitch/15' : 'border-ink-line bg-ink-card'}`}
               >
@@ -278,7 +279,7 @@ export function Quiz({
           })}
           {d.goals.some((g) => !skillPossible(d, g)) && (
             <Text className="text-xs text-amber">
-              Heads up: with this space and kit some of your goals have no drills yet (try adding a wall, markers or a ball).
+              Heads up: with this space and kit some of your goals have no drills yet (try adding a wall, markers, socks or a ball).
             </Text>
           )}
         </View>
@@ -315,7 +316,7 @@ export function Quiz({
       {last && retake && (
         <Pressable
           accessibilityRole="switch"
-          accessibilityState={{ checked: newProgram }}
+          aria-checked={newProgram}
           onPress={() => setNewProgram((v) => !v)}
           className="flex-row items-center gap-3 rounded-xl border border-ink-line bg-ink-card p-3"
         >

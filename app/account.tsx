@@ -186,7 +186,7 @@ export default function Account() {
             <Pressable
               key={m}
               accessibilityRole="tab"
-              accessibilityState={{ selected: mode === m }}
+              aria-selected={mode === m}
               onPress={() => {
                 setMode(m);
                 setError(null);
