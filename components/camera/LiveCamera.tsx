@@ -10,7 +10,7 @@ import { useCameraPermission } from './useCameraPermission';
 /** Native: the website's camera page (app/camera/live.tsx) in a WebView. It is told what to watch for and posts back what it sees. */
 export function LiveCamera(props: LiveCameraProps) {
   const permission = useCameraPermission();
-  const web = useRef<WebView>(null);
+  const web = useRef<WebView<unknown>>(null);
   const latest = useRef(props);
   latest.current = props;
   const { kind, setKey, active } = props;
