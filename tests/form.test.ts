@@ -223,6 +223,8 @@ test('jump: feet that seem to rise while the hips sink are not a jump', () => {
   const rise = Array.from({ length: 30 }, (_, i) => (i > 8 && i < 20 ? 0.2 : 0));
   assert.ok(jumpHeights(rise, rise.map((x) => x * 0.9), 30).some((x) => x > 0.1));
   assert.ok(jumpHeights(rise, rise.map((x) => -x * 2), 30).every((x) => x === 0));
+  const low = Array.from({ length: 40 }, (_, i) => (i > 8 && i < 30 ? 0.08 : 0)); // 0.7 s in the air at 8 cm: impossible.
+  assert.ok(jumpHeights(low, low, 30).every((x) => x === 0));
   assert.ok(jumpHeights(Array.from({ length: 90 }, (_, i) => (i > 8 && i < 80 ? 0.2 : 0)), rise, 30).every((x) => x === 0));
 });
 

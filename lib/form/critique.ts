@@ -172,7 +172,7 @@ function judge(x: Check): Finding {
   // Cameras aren't exact: a near miss is fine.
   const fix = score < 0.75 ? (x.value < x.lo ? x.low : x.high) : undefined;
   return {
-    id: x.id, kind: fix ? 'fix' : 'good', title: fix ? fix[0] : x.good, tip: fix ? fix[1] : '', value: x.show(x.value), goal, why: x.why,
+    id: x.id, kind: fix ? 'fix' : 'good', title: fix ? fix[0] : x.good, tip: fix ? fix[1] : '', value: x.show(x.value), goal: !fix && miss > 0 && x.show(x.value) !== x.show(x.value < x.lo ? x.lo : x.hi) ? `${goal} (close enough)` : goal, why: x.why,
     frame: x.frame, joints: x.joints, drillId: fix ? x.drillId : undefined, score, weight: x.weight ?? 1,
   };
 }

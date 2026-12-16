@@ -227,7 +227,8 @@ const TREE: [number, number, keyof BoneLengths][] = [
 
 /**
  * How far both feet are off the floor, from how far they rose in the picture. Only a real jump counts: the hips go up
- * with the feet and come down within a second. Feet that seem to rise while the player sinks were just misplaced.
+ * with the feet and come down within a second. Feet that seem to rise while the player sinks were just misplaced, and
+ * so were feet that hang in the air for longer than gravity allows at that height.
  */
 export function jumpHeights(rise: number[], hips: number[], fps: number): number[] {
   const out = rise.map(() => 0);
@@ -238,7 +239,9 @@ export function jumpHeights(rise: number[], hips: number[], fps: number): number
     while (b + 1 < rise.length && rise[b + 1] > NOISE) b++;
     const high = Math.max(...rise.slice(a, b + 1));
     const lift = Math.max(...hips.slice(a, b + 1)) - Math.min(hips[Math.max(0, a - 1)], hips[Math.min(hips.length - 1, b + 1)]);
-    if ((b - a + 1) / fps < 1.1 && lift > 0.4 * high) for (let i = a; i <= b; i++) out[i] = rise[i] - NOISE;
+    const seconds = (b - a + 1) / fps;
+    const needs = (9.81 * seconds ** 2) / 8;
+    if (seconds < 1.1 && lift > 0.4 * high && high > 0.4 * needs) for (let i = a; i <= b; i++) out[i] = rise[i] - NOISE;
     a = b;
   }
   return out;
