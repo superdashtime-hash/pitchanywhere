@@ -68,6 +68,7 @@ export default function Coach() {
               </FadeIn>
             ))}
             <Button label="Start my assessment" icon="sparkles" onPress={() => setQuiz('first')} />
+            <FormCoachCard />
             <AccountRow />
           </>
         ) : (
@@ -250,18 +251,7 @@ export default function Coach() {
 
       <View className="gap-2">
         <SectionTitle>Camera form coach</SectionTitle>
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => router.push('/camera/form')}
-          className="flex-row items-center gap-3 rounded-2xl border border-pitch bg-pitch/10 p-4 active:opacity-80"
-        >
-          <Ionicons name="cube" size={30} color={COLORS.pitch} />
-          <View className="flex-1">
-            <Text className="text-base font-bold text-white">3D form coach</Text>
-            <Text className="text-xs leading-4 text-slate-300">Record a shot, jump, squat, run or juggle. See it as a 3D model of you and get it critiqued for your height, weight, build and stronger foot.</Text>
-          </View>
-          <Ionicons name="chevron-forward" size={18} color={COLORS.pitch} />
-        </Pressable>
+        <FormCoachCard />
         <AssessmentCard formChecks={progress.formChecks} />
         {CAMERA_EXERCISES.map((e) => {
           const h = formByExercise.get(e.id);
@@ -387,5 +377,22 @@ function AccountRow() {
       <Ionicons name="cloud-upload-outline" size={16} color={COLORS.pitch} />
       <Text className="text-sm font-semibold text-pitch">Sign in to save your program across devices</Text>
     </Pressable>
+  );
+}
+
+function FormCoachCard() {
+  return (
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => router.push('/camera/form')}
+        className="flex-row items-center gap-3 rounded-2xl border border-pitch bg-pitch/10 p-4 active:opacity-80"
+      >
+        <Ionicons name="cube" size={30} color={COLORS.pitch} />
+        <View className="flex-1">
+          <Text className="text-base font-bold text-white">3D form coach</Text>
+          <Text className="text-xs leading-4 text-slate-300">Record a shot, jump, squat, run or juggle. See it as a 3D model of you and get it critiqued for your height, weight, build and stronger foot.</Text>
+        </View>
+        <Ionicons name="chevron-forward" size={18} color={COLORS.pitch} />
+      </Pressable>
   );
 }
