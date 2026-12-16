@@ -191,6 +191,11 @@ test('finds the ball by colour after it moved, and knows when colour cannot help
   assert.ok(hit && Math.hypot(hit.x - 101, hit.y - 33) < 1, JSON.stringify(hit));
   assert.equal(color.find(picture(160, 120, () => [150, 150, 140]), 8), null);
 
+  // A patch with exactly the ball's colours that was there before is background; the ball is the one that moved.
+  const decoy = (bx: number, by: number) => picture(160, 120, (x, y) => (Math.hypot(x - bx, y - by) <= 8 || Math.hypot(x - 60, y - 60) <= 8 ? [230, 120, 30] : [150, 150, 140]));
+  const moved = color.find(decoy(110, 60), 8, { x: 82, y: 60, reach: 50 }, decoy(30, 100));
+  assert.ok(moved && Math.abs(moved.x - 110) < 1, JSON.stringify(moved));
+
   const taught = new BallColor();
   const r = taught.teach(scene(80, 60, [40, 60, 200]), 79, 61, 4);
   assert.ok(Math.abs(r - 8) <= 2, `radius ${r}`);

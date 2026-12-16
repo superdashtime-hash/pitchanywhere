@@ -361,8 +361,9 @@ export class TouchDetector {
     const height = this.height(at);
     const onFloor = height !== null && height < 0.1;
     const fell = before.y > 0.5;
-    // Off the floor a ball comes back slower than it fell and keeps its sideways speed. Stopping it dead takes a foot.
-    const bounce = onFloor && fell && after.y <= 0.3 && -after.y < before.y * 0.95 && Math.abs(push.x) < 1.2 && (!best || -after.y > before.y * 0.3);
+    // Off the floor a ball comes back at 80% of its speed at most, and keeps going sideways. Faster than that was a kick,
+    // and stopping it dead takes a foot.
+    const bounce = onFloor && fell && after.y <= 0.3 && -after.y < before.y * 0.86 && Math.abs(push.x) < 1.2 && (!best || -after.y > before.y * 0.3);
     if (bounce) {
       this.endStreak();
       return null;
@@ -371,10 +372,8 @@ export class TouchDetector {
       if (onFloor && fell) this.endStreak();
       return null;
     }
-    if (best.part.area === 'hand') {
-      this.endStreak();
-      return null;
-    }
+    // The ball often flies past a hand. Only holding it ends the streak (see held).
+    if (best.part.area === 'hand') return null;
 
     const { area, side } = best.part;
     const aerial = (height ?? 1) > 0.1 || after.y < -1.5;

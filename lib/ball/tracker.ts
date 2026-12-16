@@ -45,7 +45,7 @@ export class BallTracker {
   }
 
   /** Expected position at time t, or null when there is nothing to follow. */
-  predict(t: number, metre: number): { x: number; y: number; r: number; reach: number } | null {
+  predict(t: number, metre: number): { x: number; y: number; r: number; reach: number; speed: number } | null {
     if (!this.pos) return null;
     const dt = Math.max(0, (t - this.seenAt) / 1000);
     // A ball at rest is held up by something, so gravity only counts for one already moving up or down.
@@ -54,6 +54,7 @@ export class BallTracker {
       x: this.pos.x + this.v.x * dt,
       y: this.pos.y + this.v.y * dt + (g * dt * dt) / 2,
       r: this.pos.r,
+      speed: Math.hypot(this.v.x, this.v.y) / metre,
       // A touch can send it anywhere, so the search area grows as fast as a ball can travel.
       reach: Math.min(1.2 * metre, 2 * this.pos.r + MAX_SPEED * metre * dt * 0.6),
     };

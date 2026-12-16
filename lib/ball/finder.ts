@@ -3,7 +3,7 @@
  *  - an object detector knows what a ball looks like, but is slow and misses blurred ones;
  *  - colour (learned from the detector, or from the player tapping the ball) is quick and runs on every frame.
  */
-import { BallColor } from '@/lib/ball/color';
+import { BallColor, type Pixels } from '@/lib/ball/color';
 import { BallTracker, metreInPicture, type BallCandidate, type BallFix } from '@/lib/ball/tracker';
 import { L, visible, type PoseFrame } from '@/lib/pose/geometry';
 import { createBallDetector, type BallDetector } from '@/lib/pose/tracker';
@@ -25,7 +25,11 @@ export class BallFinder {
   private frame = 0;
   private look = 0;
   private detectMs = 20;
+  /** Looks in a row in which the detector did not see a ball where colour says it is. */
+  private misses = 0;
   private lastStamp = 0;
+  /** The last few pictures, to tell a moving ball from a ball-coloured background. */
+  private history: { t: number; img: Pixels }[] = [];
   private learnedAt = -Infinity;
   /** When the detector last agreed that this is the ball. */
   private confirmedAt = 0;
@@ -67,10 +71,13 @@ export class BallFinder {
     const ctx = this.small.getContext('2d', { willReadFrequently: true });
     if (!ctx) return null;
     ctx.drawImage(video, 0, 0, w, SMALL);
+    const img = ctx.getImageData(0, 0, w, SMALL);
+    while (this.history.length && (t - this.history[0].t > 400 || this.history[0].img.width !== w)) this.history.shift();
+    const earlier = this.history.reduce<Pixels | undefined>((m, p) => (t - p.t >= 130 ? p.img : m), undefined);
+    this.history.push({ t, img });
 
     const candidates: BallCandidate[] = [];
     if (this.teachAt) {
-      const img = ctx.getImageData(0, 0, w, SMALL);
       const cx = this.teachAt.x * w;
       const cy = this.teachAt.y * SMALL;
       this.teachAt = null;
@@ -84,69 +91,74 @@ export class BallFinder {
 
     // Colour can settle on a lamp or a shirt. If the detector never agrees, let go and search again.
     if (!this.tracker.locked) this.confirmedAt = t;
-    else if (this.detector && !this.taughtSize && t - this.confirmedAt > 2000) this.tracker.reset();
+    else if (this.detector && !this.taughtSize && t - this.confirmedAt > 900) this.tracker.reset();
     const p = this.tracker.predict(t, this.metre);
     if (p && this.color.usable) {
       // Only the part of the picture the ball can have reached.
-      const spot = this.byColor(ctx, w, p.x * SMALL, p.y * SMALL, Math.max(p.reach, p.r * 3) * SMALL, p.r * SMALL);
-      if (spot) candidates.push({ ...spot, r: p.r });
+      // First look for something that moved. Failing that, a slow ball may be where it was; a fast one is hidden or blurred.
+      const moved = earlier && this.byColor(img, p, Math.max(p.reach, p.r * 3), earlier);
+      const spot = moved || (p.speed < 1.2 || !earlier ? this.byColor(img, p, p.r * 1.5) : null);
+      if (spot) candidates.push(spot);
     } else if (!p && this.taughtSize && this.frame % 3 === 0) {
       const r = this.taughtSize * this.metre;
-      const spot = this.color.find(ctx.getImageData(0, 0, w, SMALL), Math.max(2, r * SMALL));
+      const spot = this.color.find(img, Math.max(2, r * SMALL));
       if (spot && spot.score > 0.6) candidates.push({ x: spot.x / SMALL, y: spot.y / SMALL, r, score: spot.score * 0.9 });
     }
 
     // Every frame while searching or when colour can't help, now and then to stay honest otherwise.
     const byColor = candidates.length > 0;
-    const every = (byColor ? 5 : 1) * (this.detectMs > 45 ? 3 : this.detectMs > 25 ? 2 : 1);
+    const every = (byColor ? 2 : 1) * (this.detectMs > 45 ? 3 : this.detectMs > 20 ? 2 : 1);
     if (this.detector && this.frame % every === 0) {
-      const found = this.detect(video, aspect, pose, p);
+      // If it isn't where we think, every other look goes wider.
+      const found = this.detect(video, aspect, pose, this.misses % 2 === 0 ? p : null);
+      let agreed = false;
       for (const c of found) {
         if (byColor) {
           // Colour already places it well, and mixing two methods makes the path jump. Only use this to correct a wrong lock.
           const same = candidates.some((o) => Math.hypot(o.x - c.x, o.y - c.y) < Math.max(o.r, c.r) * 1.2);
           if (same) {
+            agreed = true;
             this.confirmedAt = t;
-            this.learn(ctx, w, c, t);
+            this.learn(img, c, t);
           }
-          else if (c.score > 0.5) candidates.push({ ...c, score: c.score + 0.3 });
+          else if (!this.taughtSize && c.score > 0.35 && !found.some((o) => o !== c && o.score > c.score)) {
+            // The detector knows a ball when it sees one; colour only knows something similar.
+            if (p && Math.hypot(c.x - p.x, c.y - p.y) > p.reach) {
+              if (this.misses < 2) continue;
+              this.tracker.reset();
+            }
+            candidates.length = 0;
+            candidates.push(c);
+            agreed = true;
+            this.confirmedAt = t;
+          }
           continue;
         }
-        const fine = this.color.usable ? this.byColor(ctx, w, c.x * SMALL, c.y * SMALL, c.r * SMALL, c.r * SMALL) : null;
+        const fine = this.color.usable ? this.byColor(img, c, c.r) : null;
         candidates.push(fine ? { ...c, x: fine.x, y: fine.y } : c);
       }
+      this.misses = agreed || !byColor ? 0 : this.misses + 1;
       const fix = this.tracker.update(candidates, t, this.metre);
       const match = fix && !byColor && found.find((c) => Math.hypot(c.x - fix.x, c.y - fix.y) < c.r);
       if (match) {
         this.confirmedAt = t;
-        this.learn(ctx, w, match, t);
+        this.learn(img, match, t);
       }
       return fix;
     }
     return this.tracker.update(candidates, t, this.metre);
   }
 
-  private learn(ctx: CanvasRenderingContext2D, w: number, c: BallCandidate, t: number) {
+  private learn(img: Pixels, c: BallCandidate, t: number) {
     if (c.score < 0.4 || t - this.learnedAt < 150) return;
     this.learnedAt = t;
-    const r = c.r * SMALL;
-    const half = Math.ceil(r * 3 + 5);
-    const x0 = Math.max(0, Math.round(c.x * SMALL) - half);
-    const y0 = Math.max(0, Math.round(c.y * SMALL) - half);
-    const img = ctx.getImageData(x0, y0, Math.max(1, Math.min(w - x0, half * 2)), Math.max(1, Math.min(SMALL - y0, half * 2)));
-    this.color.learn(img, c.x * SMALL - x0, c.y * SMALL - y0, r, this.taughtSize ? 0.05 : 0.15);
+    this.color.learn(img, c.x * SMALL, c.y * SMALL, c.r * SMALL, this.taughtSize ? 0.05 : 0.15);
   }
 
-  /** Coordinates in small-picture pixels; the result is in picture heights. */
-  private byColor(ctx: CanvasRenderingContext2D, w: number, cx: number, cy: number, reach: number, r: number): BallCandidate | null {
-    const half = Math.ceil(reach + r * 2);
-    const x0 = Math.max(0, Math.round(cx - half));
-    const y0 = Math.max(0, Math.round(cy - half));
-    const x1 = Math.min(w, Math.round(cx + half));
-    const y1 = Math.min(SMALL, Math.round(cy + half));
-    if (x1 - x0 < 4 || y1 - y0 < 4) return null;
-    const spot = this.color.find(ctx.getImageData(x0, y0, x1 - x0, y1 - y0), Math.max(2, r), { x: cx - x0, y: cy - y0, reach });
-    return spot && { x: (spot.x + x0) / SMALL, y: (spot.y + y0) / SMALL, r: r / SMALL, score: spot.score };
+  /** Everything here is in picture heights. */
+  private byColor(img: Pixels, at: { x: number; y: number; r: number }, reach: number, earlier?: Pixels): BallCandidate | null {
+    const spot = this.color.find(img, Math.max(2, at.r * SMALL), { x: at.x * SMALL, y: at.y * SMALL, reach: reach * SMALL }, earlier);
+    return spot && { x: spot.x / SMALL, y: spot.y / SMALL, r: at.r, score: spot.score };
   }
 
   /** Runs the detector on one square of the picture, so a small ball isn't shrunk away. */

@@ -61,14 +61,37 @@ export class BallColor {
     return this.ball[b] / (this.ball[b] + this.around[b] + 0.004);
   }
 
-  /** The most ball-like spot of radius r. `near` prefers spots close to where the ball should be. */
-  find(img: Pixels, r: number, near?: { x: number; y: number; reach: number }): { x: number; y: number; score: number } | null {
-    const { width: w, height: h } = img;
+  /**
+   * The most ball-like spot of radius r. `near` is where the ball should be and how far it can have got.
+   * `earlier` is the same view a moment ago: anything that looks the same in both is background, however
+   * ball-like its colours are. Leave it out for a ball that may be lying still.
+   */
+  find(img: Pixels, r: number, near?: { x: number; y: number; reach: number }, earlier?: Pixels): { x: number; y: number; score: number } | null {
+    // Only look at the part of the picture that matters. Coordinates below are relative to (ox, oy).
+    const span = near ? near.reach + r * 2.5 : Infinity;
+    const ox = near ? Math.max(0, Math.floor(near.x - span)) : 0;
+    const oy = near ? Math.max(0, Math.floor(near.y - span)) : 0;
+    const w = Math.min(img.width, near ? Math.ceil(near.x + span) : Infinity) - ox;
+    const h = Math.min(img.height, near ? Math.ceil(near.y + span) : Infinity) - oy;
+    if (w < 3 || h < 3) return null;
+    const goal = near && { x: near.x - ox, y: near.y - oy, reach: near.reach };
+    const like = new Float32Array(w * h);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = ((y + oy) * img.width + x + ox) * 4;
+        let v = this.likeness(bin(img.data, i));
+        if (earlier && v > 0.2) {
+          const change = Math.abs(img.data[i] - earlier.data[i]) + Math.abs(img.data[i + 1] - earlier.data[i + 1]) + Math.abs(img.data[i + 2] - earlier.data[i + 2]);
+          if (change < 40) v *= 0.2;
+        }
+        like[y * w + x] = v;
+      }
+    }
     const sum = new Float32Array((w + 1) * (h + 1));
     for (let y = 0; y < h; y++) {
       let row = 0;
       for (let x = 0; x < w; x++) {
-        row += this.likeness(bin(img.data, (y * w + x) * 4));
+        row += like[y * w + x];
         sum[(y + 1) * (w + 1) + x + 1] = sum[y * (w + 1) + x + 1] + row;
       }
     }
@@ -86,7 +109,7 @@ export class BallColor {
     let bestValue = 0.3;
     for (let y = 0; y < h; y += step) {
       for (let x = 0; x < w; x += step) {
-        const d = near ? Math.hypot(x - near.x, y - near.y) / near.reach : 0;
+        const d = goal ? Math.hypot(x - goal.x, y - goal.y) / goal.reach : 0;
         if (d > 1) continue;
         const inner = square(x, y, r * 0.7);
         const score = inner.total / inner.area;
@@ -113,7 +136,7 @@ export class BallColor {
       for (let y = Math.max(0, Math.ceil(cy - reach)); y <= Math.min(h - 1, cy + reach); y++) {
         for (let x = Math.max(0, Math.ceil(cx - reach)); x <= Math.min(w - 1, cx + reach); x++) {
           if (Math.hypot(x - cx, y - cy) > reach) continue;
-          const v = this.likeness(bin(img.data, (y * w + x) * 4));
+          const v = like[y * w + x];
           if (v < 0.5) continue;
           sx += x * v;
           sy += y * v;
@@ -124,7 +147,7 @@ export class BallColor {
       cx = sx / n;
       cy = sy / n;
     }
-    return { x: cx, y: cy, score: best.score };
+    return { x: cx + ox, y: cy + oy, score: best.score };
   }
 
   /** Learn a ball the player tapped on. Returns its radius in pixels, found by growing until the colour runs out. */
