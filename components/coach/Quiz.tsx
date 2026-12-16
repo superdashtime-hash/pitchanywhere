@@ -3,11 +3,13 @@ import { Pressable, Text, TextInput, View } from 'react-native';
 
 import { FadeIn } from '@/components/anim';
 import { Ionicons } from '@/components/Icon';
+import { BodyForm } from '@/components/form/BodyForm';
+import { heightText, weightText } from '@/lib/form/body';
 import { Button, ProgressBar, type IconName } from '@/components/ui';
 import { COLORS, EQUIPMENT, MAX_GOALS, PROGRAM_LENGTHS, SKILLS, SPACES } from '@/constants/options';
 import { checkStyle } from '@/lib/improvement';
 import { skillPossible } from '@/lib/trainer';
-import type { Assessment, EquipmentId } from '@/lib/types';
+import type { Assessment, BodyProfile, EquipmentId } from '@/lib/types';
 
 type Draft = Omit<Assessment, 'takenAt'>;
 
@@ -66,6 +68,8 @@ export function Quiz({
   initialName,
   retake,
   programDone = false,
+  body,
+  onBody,
   onDone,
   onCancel,
 }: {
@@ -74,6 +78,9 @@ export function Quiz({
   retake: boolean;
   /** Mid-program check-ins keep the current program unless the player ticks the box. */
   programDone?: boolean;
+  body?: BodyProfile;
+  /** Saved straight away, separately from the program answers. */
+  onBody: (b: BodyProfile) => void;
   onDone: (a: Assessment, name: string | undefined, newProgram: boolean) => void;
   onCancel?: () => void;
 }) {
@@ -81,6 +88,7 @@ export function Quiz({
   const [name, setName] = useState(initialName ?? '');
   const [step, setStep] = useState(0);
   const [newProgram, setNewProgram] = useState(programDone);
+  const [editBody, setEditBody] = useState(false);
   const set = (patch: Partial<Draft>) => setD((x) => ({ ...x, ...patch }));
 
   const toggleEq = (id: EquipmentId) => {
@@ -136,6 +144,31 @@ export function Quiz({
           ]}
         />
       ),
+    },
+    {
+      q: 'What’s your body like?',
+      help: 'Optional. The form coach uses it to build your 3D model and to set goals that fit you. You can skip it and do it later.',
+      body:
+        body && !editBody ? (
+          <View className="flex-row items-center gap-3 rounded-xl border border-pitch bg-pitch/15 p-3">
+            <Ionicons name="checkmark-circle" size={22} color={COLORS.pitch} />
+            <Text className="flex-1 text-sm font-semibold text-white">
+              {heightText(body)} · {weightText(body.weightKg, body)} · {body.foot === 'both' ? 'two-footed' : `${body.foot}-footed`}
+            </Text>
+            <Pressable accessibilityRole="button" hitSlop={8} onPress={() => setEditBody(true)}>
+              <Text className="text-sm font-semibold text-pitch">Change</Text>
+            </Pressable>
+          </View>
+        ) : (
+          <BodyForm
+            initial={body}
+            age={d.age}
+            onSave={(b) => {
+              onBody(b);
+              setEditBody(false);
+            }}
+          />
+        ),
     },
     {
       q: 'Where do you play (or want to)?',

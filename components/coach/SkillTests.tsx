@@ -8,6 +8,7 @@ import { Ionicons } from '@/components/Icon';
 import { Button, Card, Header, ProgressBar } from '@/components/ui';
 import { COLORS } from '@/constants/options';
 import { CAMERA_MAP } from '@/data/cameraExercises';
+import { moveOfCheck } from '@/lib/form/moves';
 import type { BallStats } from '@/lib/ball/touches';
 import { cue, unlockAudio } from '@/lib/feedback';
 import { enterFullscreen } from '@/lib/fullscreen';
@@ -271,7 +272,7 @@ export function ImprovementCard({ regimen, results, formChecks, onTest }: { regi
         <ChangeRow key={c.test.id} name={c.test.name} start={c.start} latest={c.latest} unit={c.test.unit} best={c.best} />
       ))}
       {trends.map((t) => (
-        <ChangeRow key={t.exerciseId} name={`Camera form: ${CAMERA_MAP[t.exerciseId]?.name ?? t.exerciseId}`} start={t.start} latest={t.latest} unit="%" />
+        <ChangeRow key={t.exerciseId} name={`Camera form: ${CAMERA_MAP[t.exerciseId]?.name ?? moveOfCheck(t.exerciseId)?.name ?? t.exerciseId}`} start={t.start} latest={t.latest} unit="%" />
       ))}
       {lower && <Text className="text-xs text-ink-soft">Scores go up and down from day to day. Look at the trend, not one test.</Text>}
       <Text className={`text-xs font-semibold ${status.due ? 'text-amber' : 'text-slate-300'}`}>

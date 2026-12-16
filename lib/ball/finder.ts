@@ -15,6 +15,21 @@ const CROP = 320;
 /** Things the detector tends to call a small ball, a tennis ball or rolled socks. Trusted less than "sports ball". */
 const LOOKALIKES = ['orange', 'apple'];
 
+export type Picture = HTMLVideoElement | HTMLCanvasElement;
+const sizeOf = (p: Picture) => ('videoWidth' in p ? { w: p.videoWidth, h: p.videoHeight } : { w: p.width, h: p.height });
+
+/** Where the player's head is, in picture heights. It's round and ball-sized, so a search must not settle on it. */
+function headOf(pose: PoseFrame | null, aspect: number, metre: number) {
+  if (!pose || !visible(pose.image[L.nose])) return null;
+  return { x: pose.image[L.nose].x * aspect, y: pose.image[L.nose].y - 0.03 * metre, r: 0.16 * metre };
+}
+
+/** The player's lower foot, in picture heights. */
+function floorOf(pose: PoseFrame | null, metre: number): number | undefined {
+  const ys = pose ? [L.lHeel, L.rHeel, L.lFoot, L.rFoot].filter((i) => visible(pose.image[i])).map((i) => pose.image[i].y) : [];
+  return ys.length ? Math.max(...ys) + 0.03 * metre : undefined;
+}
+
 export class BallFinder {
   private detector: BallDetector | null = null;
   private tracker = new BallTracker();
@@ -57,8 +72,9 @@ export class BallFinder {
     this.teachAt = { x, y };
   }
 
-  update(video: HTMLVideoElement, pose: PoseFrame | null, t: number): BallFix | null {
-    const aspect = video.videoWidth / video.videoHeight;
+  update(video: Picture, pose: PoseFrame | null, t: number): BallFix | null {
+    const { w: pw, h: ph } = sizeOf(video);
+    const aspect = pw / ph;
     const m = metreInPicture(pose, aspect);
     if (m && m > 0.05) this.metre += (m - this.metre) * 0.1;
     this.frame++;
@@ -92,7 +108,8 @@ export class BallFinder {
     // Colour can settle on a lamp or a shirt. If the detector never agrees, let go and search again.
     if (!this.tracker.locked) this.confirmedAt = t;
     else if (this.detector && !this.taughtSize && t - this.confirmedAt > 900) this.tracker.reset();
-    const p = this.tracker.predict(t, this.metre);
+    const floor = floorOf(pose, this.metre);
+    const p = this.tracker.predict(t, this.metre, floor);
     if (p && this.color.usable) {
       // Only the part of the picture the ball can have reached.
       // First look for something that moved. Failing that, a slow ball may be where it was; a fast one is hidden or blurred.
@@ -110,7 +127,8 @@ export class BallFinder {
     const every = (byColor ? 2 : 1) * (this.detectMs > 45 ? 3 : this.detectMs > 20 ? 2 : 1);
     if (this.detector && this.frame % every === 0) {
       // If it isn't where we think, every other look goes wider.
-      const found = this.detect(video, aspect, pose, this.misses % 2 === 0 ? p : null);
+      const head = this.tracker.locked ? null : headOf(pose, aspect, this.metre);
+      const found = this.detect(video, aspect, pose, this.misses % 2 === 0 ? p : null).filter((c) => !head || Math.hypot(c.x - head.x, c.y - head.y) > head.r);
       let agreed = false;
       for (const c of found) {
         if (byColor) {
@@ -138,7 +156,7 @@ export class BallFinder {
         candidates.push(fine ? { ...c, x: fine.x, y: fine.y } : c);
       }
       this.misses = agreed || !byColor ? 0 : this.misses + 1;
-      const fix = this.tracker.update(candidates, t, this.metre);
+      const fix = this.tracker.update(candidates, t, this.metre, floor);
       const match = fix && !byColor && found.find((c) => Math.hypot(c.x - fix.x, c.y - fix.y) < c.r);
       if (match) {
         this.confirmedAt = t;
@@ -146,7 +164,7 @@ export class BallFinder {
       }
       return fix;
     }
-    return this.tracker.update(candidates, t, this.metre);
+    return this.tracker.update(candidates, t, this.metre, floor);
   }
 
   private learn(img: Pixels, c: BallCandidate, t: number) {
@@ -162,7 +180,7 @@ export class BallFinder {
   }
 
   /** Runs the detector on one square of the picture, so a small ball isn't shrunk away. */
-  private detect(video: HTMLVideoElement, aspect: number, pose: PoseFrame | null, p: { x: number; y: number; r: number; reach: number } | null): BallCandidate[] {
+  private detect(video: Picture, aspect: number, pose: PoseFrame | null, p: { x: number; y: number; r: number; reach: number } | null): BallCandidate[] {
     let side = Math.min(1, aspect);
     let cx = aspect / 2;
     let cy = 0.5;
@@ -181,7 +199,7 @@ export class BallFinder {
     }
     const x0 = Math.max(0, Math.min(aspect - side, cx - side / 2));
     const y0 = Math.max(0, Math.min(1 - side, cy - side / 2));
-    const px = video.videoHeight;
+    const px = sizeOf(video).h;
     const ctx = this.crop.getContext('2d');
     if (!ctx) return [];
     ctx.drawImage(video, x0 * px, y0 * px, side * px, side * px, 0, 0, CROP, CROP);

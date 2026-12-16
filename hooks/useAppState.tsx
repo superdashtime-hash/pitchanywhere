@@ -8,8 +8,9 @@ import { KEYS, loadJSON, saveJSON } from '@/lib/storage';
 import { setSoundEnabled } from '@/lib/feedback';
 import { setVoiceEnabled } from '@/lib/voice';
 import { currentWeek } from '@/lib/improvement';
+import { setPlayerHeight } from '@/lib/pose/player';
 import { generateRegimen, resizeRegimen } from '@/lib/trainer';
-import type { Assessment, CategoryId, Challenge, EquipmentId, FormCheckLog, ProgressState, Regimen, SessionLog, SessionPlan, SkillId, SpaceId, TrainerProfile } from '@/lib/types';
+import type { Assessment, BodyProfile, CategoryId, Challenge, EquipmentId, FormCheckLog, ProgressState, Regimen, SessionLog, SessionPlan, SkillId, SpaceId, TrainerProfile } from '@/lib/types';
 
 export interface SetupPrefs {
   space: SpaceId;
@@ -29,6 +30,8 @@ export interface Settings {
   tvCamera: boolean;
   /** For TVs the phone can't reach: send encrypted pictures through the database. */
   tvRelay: boolean;
+  /** Height, weight and so on, once the player has filled it in. */
+  body?: BodyProfile;
 }
 
 const DEFAULT_SETUP: SetupPrefs = { space: 'living', equipment: ['soft', 'markers'], minutes: 15, focus: [], challenge: 'balanced' };
@@ -104,6 +107,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   trainerRef.current = trainer;
   const setupRef = useRef(setup);
   setupRef.current = setup;
+  const height = settings.body?.heightCm;
+  useEffect(() => setPlayerHeight(height && height / 100), [height]);
   const [dataVersion, setDataVersion] = useState(0);
   const bump = useCallback(() => setDataVersion((v) => v + 1), []);
 

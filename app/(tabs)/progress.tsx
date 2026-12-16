@@ -7,6 +7,7 @@ import { Button, Card, Header, ProgressBar, Screen, SectionTitle, Stat, formatSe
 import { categoryMeta, COLORS, skillMeta } from '@/constants/options';
 import { DRILL_MAP } from '@/data/drills';
 import { CAMERA_MAP, ISSUE_ADVICE } from '@/data/cameraExercises';
+import { FORM_ISSUES, moveOfCheck } from '@/lib/form/moves';
 import { AccountButton } from '@/components/AccountButton';
 import { AssessmentCard } from '@/components/camera/AssessmentCard';
 import { CameraRun, type RunResult } from '@/components/camera/CameraRun';
@@ -266,12 +267,13 @@ export default function Progress() {
             .reverse()
             .slice(0, 8)
             .map((f) => {
-              const ex = CAMERA_MAP[f.exerciseId];
+              const in3d = moveOfCheck(f.exerciseId);
+              const ex = in3d ? { name: `3D: ${in3d.name}`, repLabel: in3d.repLabel } : CAMERA_MAP[f.exerciseId];
               const color = f.score >= 80 ? COLORS.pitch : f.score >= 55 ? COLORS.amber : COLORS.rose;
               return (
                 <Pressable
                   key={f.id}
-                  onPress={() => router.push({ pathname: '/camera/[id]', params: { id: f.exerciseId } })}
+                  onPress={() => (in3d ? router.push('/camera/form') : router.push({ pathname: '/camera/[id]', params: { id: f.exerciseId } }))}
                   className="flex-row items-center gap-3 rounded-2xl border border-ink-line bg-ink-card p-3"
                 >
                   <View className="h-11 w-11 items-center justify-center rounded-full border-2" style={{ borderColor: color }}>
@@ -283,7 +285,7 @@ export default function Progress() {
                     <Text className="text-sm font-bold text-white">{ex?.name ?? f.exerciseId}</Text>
                     <Text className="text-xs text-ink-soft">
                       {f.date} · {f.reps} {ex?.repLabel ?? 'reps'}
-                      {f.issues.length > 0 ? ` · work on: ${ISSUE_ADVICE[f.issues[0].id]?.title ?? f.issues[0].id}` : ' · clean form'}
+                      {f.issues.length > 0 ? ` · work on: ${ISSUE_ADVICE[f.issues[0].id]?.title ?? FORM_ISSUES[f.issues[0].id] ?? f.issues[0].id}` : ' · clean form'}
                     </Text>
                   </View>
                 </Pressable>

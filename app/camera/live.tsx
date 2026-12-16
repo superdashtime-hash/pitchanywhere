@@ -7,8 +7,9 @@ import type { LiveCameraMessage, LiveCameraProps } from '@/components/camera/typ
 import { applyCameraSettings } from '@/hooks/useCameraSettings';
 import { readSignal, type CameraLink } from '@/lib/cast/camera';
 import { readCameraSettings, type CameraSettings } from '@/lib/pose/cameraOptions';
+import { setPlayerHeight } from '@/lib/pose/player';
 
-type Target = Pick<LiveCameraProps, 'kind' | 'setKey' | 'active'> & { tv: boolean; relay?: boolean; video?: boolean; camera?: CameraSettings };
+type Target = Pick<LiveCameraProps, 'kind' | 'setKey' | 'active'> & { tv: boolean; relay?: boolean; video?: boolean; camera?: CameraSettings; height?: number };
 type Body<T> = T extends unknown ? Omit<T, 'type'> : never;
 
 function post(msg: Body<LiveCameraMessage>) {
@@ -24,7 +25,8 @@ export default function EmbeddedCamera() {
     const yes = Platform.OS === 'web' && new URLSearchParams(window.location.search).get('embed') === '1';
     setEmbedded(yes);
     if (!yes) return;
-    (window as unknown as { __pitchCam?: (t: Target) => void }).__pitchCam = ({ camera, ...t }) => {
+    (window as unknown as { __pitchCam?: (t: Target) => void }).__pitchCam = ({ camera, height, ...t }) => {
+      setPlayerHeight(height);
       if (camera) applyCameraSettings(readCameraSettings(camera));
       setTarget(t);
     };

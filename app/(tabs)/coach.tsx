@@ -23,7 +23,7 @@ import type { Regimen, RegimenDay, SessionPlan } from '@/lib/types';
 const CHALLENGE_LABEL = { easy: 'Ease in', balanced: 'Balanced', hard: 'Push' } as const;
 
 export default function Coach() {
-  const { trainer, saveAssessment, changeProgramLength, saveTests, progress, resetTrainer, ready } = useAppState();
+  const { trainer, settings, setSettings, saveAssessment, changeProgramLength, saveTests, progress, resetTrainer, ready } = useAppState();
   const startWorkout = useStartWorkout();
   const [quiz, setQuiz] = useState<'none' | 'first' | 'retake'>('none');
   const [selected, setSelected] = useState<string | null>(null);
@@ -54,7 +54,7 @@ export default function Coach() {
       <Screen>
         {!profile && quiz === 'none' ? (
           <>
-            <Header eyebrow="Personal coach" title="Your own trainer, anywhere" subtitle="Answer 13 quick questions and get a program built around your level, your goals, your space and your schedule." />
+            <Header eyebrow="Personal coach" title="Your own trainer, anywhere" subtitle="Answer a few quick questions and get a program built around your level, your goals, your space and your schedule." />
             {[
               ['clipboard', '4 weeks to 4 years: Foundations → Build → Push → Test'],
               ['videocam', 'Weekly camera form checks that count reps and give pointers'],
@@ -76,6 +76,8 @@ export default function Coach() {
             programDone={!today}
             initial={retake && latest ? { ...latest, weeks: regimen?.weeks ?? latest.weeks ?? 4 } : undefined}
             initialName={profile?.name}
+            body={settings.body}
+            onBody={(body) => setSettings({ body })}
             onCancel={profile ? () => setQuiz('none') : () => setQuiz('none')}
             onDone={(a, name, newProgram) => {
               saveAssessment(a, name, newProgram);
@@ -248,6 +250,18 @@ export default function Coach() {
 
       <View className="gap-2">
         <SectionTitle>Camera form coach</SectionTitle>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => router.push('/camera/form')}
+          className="flex-row items-center gap-3 rounded-2xl border border-pitch bg-pitch/10 p-4 active:opacity-80"
+        >
+          <Ionicons name="cube" size={30} color={COLORS.pitch} />
+          <View className="flex-1">
+            <Text className="text-base font-bold text-white">3D form coach</Text>
+            <Text className="text-xs leading-4 text-slate-300">Record a shot, jump, squat, run or juggle. See it as a 3D model of you and get it critiqued for your height, weight, build and stronger foot.</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={COLORS.pitch} />
+        </Pressable>
         <AssessmentCard formChecks={progress.formChecks} />
         {CAMERA_EXERCISES.map((e) => {
           const h = formByExercise.get(e.id);

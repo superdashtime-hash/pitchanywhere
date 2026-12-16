@@ -8,7 +8,7 @@ import { tapToPicture } from '@/lib/ball/tracker';
 import { canSee, createAnalyzer, type Analyzer } from '@/lib/pose/analyzers';
 import { cameraFit } from '@/lib/pose/geometry';
 import { PoseStabilizer } from '@/lib/pose/stabilizer';
-import { cameraErrorText, drawBall, drawSkeleton, openTracker } from '@/lib/pose/tracker';
+import { cameraErrorText, drawBall, drawSkeleton, openTracker, playerReader } from '@/lib/pose/tracker';
 import { followsBall } from '@/lib/pose/workout';
 
 import type { BallStatus, LiveCameraProps } from './types';
@@ -49,7 +49,7 @@ export function LiveCamera(props: LiveCameraProps) {
         if (cancelled) return;
 
         const aspect = (video.videoWidth || 640) / (video.videoHeight || 480);
-        const stabilizer = new PoseStabilizer(aspect);
+        const readPlayer = playerReader(landmarker, new PoseStabilizer(aspect));
         let analyzer: Analyzer | null = null;
         let key = '';
         let clock = 0;
@@ -74,9 +74,7 @@ export function LiveCamera(props: LiveCameraProps) {
           const now = performance.now();
           const dt = Math.min(500, now - last);
           last = now;
-          const res = landmarker.detectForVideo(video, now);
-          const raw = res.landmarks?.[0];
-          const pose = stabilizer.update(raw ? { image: raw, world: res.worldLandmarks?.[0] } : null, now);
+          const pose = readPlayer(video, now);
           const p = latest.current;
           let good = canSee(p.kind, pose?.image);
           if (good !== seen) {

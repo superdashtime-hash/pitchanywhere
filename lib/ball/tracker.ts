@@ -4,6 +4,7 @@
  * at the player's distance, which is what lets speeds and gravity be checked against real life.
  */
 import { L, visible, type PoseFrame } from '@/lib/pose/geometry';
+import { playerHeight } from '@/lib/pose/player';
 
 export const GRAVITY = 9.81;
 
@@ -45,14 +46,18 @@ export class BallTracker {
   }
 
   /** Expected position at time t, or null when there is nothing to follow. */
-  predict(t: number, metre: number): { x: number; y: number; r: number; reach: number; speed: number } | null {
+  predict(t: number, metre: number, floor = Infinity): { x: number; y: number; r: number; reach: number; speed: number } | null {
     if (!this.pos) return null;
     const dt = Math.max(0, (t - this.seenAt) / 1000);
     // A ball at rest is held up by something, so gravity only counts for one already moving up or down.
     const g = Math.abs(this.v.y) > 0.6 * metre ? GRAVITY * metre : 0;
+    let y = this.pos.y + this.v.y * dt + (g * dt * dt) / 2;
+    // Hidden while it lands: it comes back up, a little slower.
+    const lowest = floor - this.pos.r;
+    if (y > lowest && this.pos.y < lowest) y = lowest - (y - lowest) * 0.6;
     return {
       x: this.pos.x + this.v.x * dt,
-      y: this.pos.y + this.v.y * dt + (g * dt * dt) / 2,
+      y,
       r: this.pos.r,
       speed: Math.hypot(this.v.x, this.v.y) / metre,
       // A touch can send it anywhere, so the search area grows as fast as a ball can travel.
@@ -60,8 +65,8 @@ export class BallTracker {
     };
   }
 
-  update(candidates: BallCandidate[], t: number, metre: number): BallFix | null {
-    const p = this.predict(t, metre);
+  update(candidates: BallCandidate[], t: number, metre: number, floor?: number): BallFix | null {
+    const p = this.predict(t, metre, floor);
     if (p) {
       let best: BallCandidate | null = null;
       let bestCost = Infinity;
@@ -131,13 +136,21 @@ export function metreInPicture(pose: PoseFrame | null, aspect: number): number |
   if (!pose?.world) return null;
   let px = 0;
   let m = 0;
+  let len = 0;
+  let count = 0;
   for (const [a, b] of BONES) {
     if (!visible(pose.image[a]) || !visible(pose.image[b])) continue;
     // Both measured flat against the picture, so a leg pointing at the camera cancels out.
     px += Math.hypot((pose.image[a].x - pose.image[b].x) * aspect, pose.image[a].y - pose.image[b].y);
     m += Math.hypot(pose.world[a].x - pose.world[b].x, pose.world[a].y - pose.world[b].y);
+    len += Math.hypot(pose.world[a].x - pose.world[b].x, pose.world[a].y - pose.world[b].y, pose.world[a].z - pose.world[b].z);
+    count++;
   }
-  return m > 0.5 ? px / m : null;
+  if (m <= 0.5) return null;
+  // The model sizes everyone as an average adult. Trunk, thigh and shin add up to 78% of a person's real height.
+  const height = playerHeight();
+  const size = height && count === BONES.length ? Math.max(0.6, Math.min(1.35, (2 * 0.779 * height) / len)) : 1;
+  return px / (m * size);
 }
 
 /** From a tap on screen to picture coordinates (0..1), undoing the mirror and the fit. Null outside the picture. */

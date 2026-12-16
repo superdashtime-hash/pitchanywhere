@@ -13,7 +13,7 @@ import { canFullscreen, enterFullscreen, exitFullscreen } from '@/lib/fullscreen
 import { createAnalyzer, type FrameResult } from '@/lib/pose/analyzers';
 import { cameraFit } from '@/lib/pose/geometry';
 import { PoseStabilizer } from '@/lib/pose/stabilizer';
-import { cameraErrorText, drawSkeleton, openTracker } from '@/lib/pose/tracker';
+import { cameraErrorText, drawSkeleton, openTracker, playerReader } from '@/lib/pose/tracker';
 import { say } from '@/lib/voice';
 
 import { CameraSettingsButton } from './CameraSettings';
@@ -86,7 +86,7 @@ export function PoseCoach({ exercise, onFinish, onCancel }: PoseCoachProps) {
         await video.play();
         const aspect = (video.videoWidth || 640) / (video.videoHeight || 480);
         let analyzer = createAnalyzer(exercise.id, aspect);
-        const stabilizer = new PoseStabilizer(aspect);
+        const readPlayer = playerReader(landmarker, new PoseStabilizer(aspect));
         let t0 = performance.now();
         let liveStart = 0;
         let lastCueId = '';
@@ -121,9 +121,7 @@ export function PoseCoach({ exercise, onFinish, onCancel }: PoseCoachProps) {
           let result: FrameResult | null = null;
           if (video.readyState >= 2 && video.currentTime !== lastVideoTime) {
             lastVideoTime = video.currentTime;
-            const res = landmarker.detectForVideo(video, now);
-            const raw = res.landmarks?.[0];
-            const pose = stabilizer.update(raw ? { image: raw, world: res.worldLandmarks?.[0] } : null, now);
+            const pose = readPlayer(video, now);
             const image = pose?.image;
             const canvas = canvasRef.current;
             if (el >= COUNTDOWN_MS) {

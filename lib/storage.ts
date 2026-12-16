@@ -43,6 +43,8 @@ export const KEYS = {
   relay: 'pitchanywhere.relay.v1',
   /** How much video went through the live database today. */
   video: 'pitchanywhere.video.v1',
+  /** The latest 3D form recordings: movement only, never video. */
+  forms: 'pitchanywhere.forms.v1',
   /** The TV this phone last sent to. */
   tvCode: 'pitchanywhere.tvCode.v1',
   /** This device's own code, when it is the TV. */

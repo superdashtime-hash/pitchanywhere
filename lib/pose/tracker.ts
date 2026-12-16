@@ -2,25 +2,28 @@
 import { OBJECT_MODEL_URL, POSE_MODEL_URLS, VISION_BUNDLE_URL, WASM_URL } from '@/components/camera/types';
 import { COLORS } from '@/constants/options';
 import { videoConstraints, type CameraSettings } from '@/lib/pose/cameraOptions';
-import { SKELETON, type Landmark } from '@/lib/pose/geometry';
+import { SKELETON, type Landmark, type PoseFrame } from '@/lib/pose/geometry';
+import type { PoseStabilizer } from '@/lib/pose/stabilizer';
 
 type Model = keyof typeof POSE_MODEL_URLS;
-interface RawLandmarker {
-  detectForVideo: (v: HTMLVideoElement, t: number) => { landmarks: Landmark[][]; worldLandmarks: Landmark[][] };
+export interface RawLandmarker {
+  detectForVideo: (v: HTMLVideoElement | HTMLCanvasElement, t: number) => { landmarks: Landmark[][]; worldLandmarks: Landmark[][] };
   close: () => void;
 }
 export type Landmarker = Pick<RawLandmarker, 'detectForVideo'>;
 
 /** Slower than this per frame and quick feet get missed, so the lighter model does better overall. */
-const TOO_SLOW_MS = 40;
-const SLOW_KEY = 'pitchanywhere-light-pose-model';
+const TOO_SLOW_MS = 45;
+const SLOW_KEY = 'pitchanywhere-light-pose-model-until';
+/** A phone that was hot or busy once deserves another go at the better model. */
+const SLOW_FOR_MS = 24 * 3600_000;
 
 // The landmarker is expensive to create; keep one per page.
 let landmarkerPromise: Promise<Landmarker> | null = null;
 
 function knownSlow(): boolean {
   try {
-    return localStorage.getItem(SLOW_KEY) === '1';
+    return Number(localStorage.getItem(SLOW_KEY) ?? 0) > Date.now();
   } catch {
     return false;
   }
@@ -64,14 +67,14 @@ export function createBallDetector(): Promise<BallDetector> {
   return ballPromise;
 }
 
-async function create(): Promise<Landmarker> {
+async function poseMaker(numPoses: number) {
   const { vision, fileset } = await loadVision();
-  const make = async (model: Model): Promise<RawLandmarker> => {
+  return async (model: Model): Promise<RawLandmarker> => {
     const build = (delegate: 'GPU' | 'CPU') =>
       vision.PoseLandmarker.createFromOptions(fileset, {
         baseOptions: { modelAssetPath: POSE_MODEL_URLS[model], delegate },
         runningMode: 'VIDEO',
-        numPoses: 1,
+        numPoses,
         minPoseDetectionConfidence: 0.5,
         // Keep following through blur and crossed legs instead of starting the search again.
         minPosePresenceConfidence: 0.4,
@@ -83,23 +86,31 @@ async function create(): Promise<Landmarker> {
       return (await build('CPU')) as unknown as RawLandmarker;
     }
   };
+}
+
+/** For studying a recording afterwards: the most accurate model, looking for two people so a passer-by can be told apart. Close it when done. */
+export const createStudyLandmarker = async (model: 'heavy' | 'full') => (await poseMaker(2))(model);
+
+async function create(): Promise<Landmarker> {
+  const make = await poseMaker(1);
 
   // The full model handles crossed limbs better; slow devices drop to the light one after a moment.
   let model: Model = knownSlow() ? 'lite' : 'full';
   let current = await make(model);
-  let frames = 0;
-  let total = 0;
+  let times: number[] = [];
   return {
     detectForVideo(video, t) {
       const start = performance.now();
       const result = current.detectForVideo(video, t);
       // The first frames are always slow while the GPU warms up.
-      if (model === 'full' && ++frames > 10) {
-        total += performance.now() - start;
-        if (frames === 40 && total / 30 > TOO_SLOW_MS) {
+      if (model === 'full' && times.push(performance.now() - start) >= 75) {
+        // Judged by the typical frame, again and again: one hiccup says nothing, and a phone can slow down later.
+        const typical = times.slice(15).sort((a, b) => a - b)[30];
+        times = times.slice(0, 15);
+        if (typical > TOO_SLOW_MS) {
           model = 'lite';
           try {
-            localStorage.setItem(SLOW_KEY, '1');
+            localStorage.setItem(SLOW_KEY, String(Date.now() + SLOW_FOR_MS));
           } catch {
             // Private browsing: just measure again next time.
           }
@@ -114,6 +125,32 @@ async function create(): Promise<Landmarker> {
       }
       return result;
     },
+  };
+}
+
+/** Reads the player's pose from each frame. When someone else was picked up, everything but the player's spot is hidden for a moment, so the model finds them again. */
+export function playerReader(landmarker: Landmarker, stabilizer: PoseStabilizer) {
+  let cover: HTMLCanvasElement | null = null;
+  return (video: HTMLVideoElement, now: number): PoseFrame | null => {
+    const box = stabilizer.focus;
+    let picture: HTMLVideoElement | HTMLCanvasElement = video;
+    if (box) {
+      cover ??= document.createElement('canvas');
+      const w = (cover.width = video.videoWidth);
+      const h = (cover.height = video.videoHeight);
+      const ctx = cover.getContext('2d');
+      if (ctx) {
+        // Same size and place, so the joints need no converting.
+        ctx.beginPath();
+        ctx.rect(box.x * w, box.y * h, box.w * w, box.h * h);
+        ctx.clip();
+        ctx.drawImage(video, 0, 0, w, h);
+        picture = cover;
+      }
+    }
+    const res = landmarker.detectForVideo(picture, now);
+    const raw = res.landmarks?.[0];
+    return stabilizer.update(raw ? { image: raw, world: res.worldLandmarks?.[0] } : null, now);
   };
 }
 

@@ -228,7 +228,7 @@ export default function Account() {
       <Card className="flex-row items-start gap-3">
         <Ionicons name="shield-checkmark" size={20} color={COLORS.pitch} />
         <Text className="flex-1 text-xs leading-4 text-ink-soft">
-          An account is optional: everything works offline without one. Your data is private to your account. Camera video is never saved, only scores are. It stays on your device unless you show it on a TV.
+          An account is optional: everything works offline without one. Your data is private to your account. Camera video is never saved, only scores and your 3D form recordings (movement, no pictures) are, and those recordings never leave this device. It stays on your device unless you show it on a TV.
         </Text>
       </Card>
       <Pressable onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} className="items-center py-2">

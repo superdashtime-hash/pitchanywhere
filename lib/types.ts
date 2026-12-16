@@ -171,6 +171,17 @@ export interface Assessment {
   weeks?: number;
 }
 
+/** What the form coach needs to know about the player's body. */
+export interface BodyProfile {
+  heightCm: number;
+  weightKg: number;
+  foot: 'left' | 'right' | 'both';
+  build: 'slim' | 'average' | 'athletic' | 'broad';
+  age: AgeGroup;
+  /** How they like to type it in. */
+  units: 'metric' | 'imperial';
+}
+
 export interface TrainerProfile {
   name?: string;
   /** First assessment is the baseline; later ones are re-assessments. */

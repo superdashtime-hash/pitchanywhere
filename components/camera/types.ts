@@ -53,6 +53,7 @@ export interface EmbedResultMessage {
 export const MEDIAPIPE_VERSION = '1.4.0';
 const MODELS = 'https://storage.googleapis.com/mediapipe-models/pose_landmarker';
 export const POSE_MODEL_URLS = {
+  heavy: `${MODELS}/pose_landmarker_heavy/float16/1/pose_landmarker_heavy.task`,
   full: `${MODELS}/pose_landmarker_full/float16/1/pose_landmarker_full.task`,
   lite: `${MODELS}/pose_landmarker_lite/float16/1/pose_landmarker_lite.task`,
 };
