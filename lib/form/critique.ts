@@ -571,6 +571,7 @@ export function critique(c: Clip, ctx: Context): Report {
   const legs = mean([J.lKnee, J.rKnee, J.lAnkle, J.rAnkle].map((j) => c.sure[j]));
   if (part.findings.length && legs < 0.7) part.notes.push('Your legs were hidden or out of the picture for part of this, so treat the numbers as rough.');
   if (part.findings.length && c.seenFps < 18) part.notes.push(`This device could only record ${c.seenFps} pictures a second, so quick moments may be missed.`);
+  if ((c.missed ?? 0) > 0.1) part.notes.unshift(`${Math.round(c.missed! * 100)}% of the recording has no usable picture of you, so movement there is guessed and quick moments may be missing. Close other apps, use more light, stay in the picture and record again.`);
   const total = part.findings.reduce((s, f) => s + f.weight, 0);
   const score = total ? Math.round((100 * part.findings.reduce((s, f) => s + f.score * f.weight, 0)) / total) : 0;
   // Biggest gains first.

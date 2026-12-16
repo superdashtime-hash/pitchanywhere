@@ -228,6 +228,14 @@ test('jump: feet that seem to rise while the hips sink are not a jump', () => {
   assert.ok(jumpHeights(Array.from({ length: 90 }, (_, i) => (i > 8 && i < 80 ? 0.2 : 0)), rise, 30).every((x) => x === 0));
 });
 
+test('holes in a recording are reported, a steady one is not', () => {
+  const frames = film(8, squats(100));
+  const holes = build(frames.filter((f) => Math.floor(f.t / 500) % 2 === 0));
+  assert.ok((holes.missed ?? 0) > 0.3);
+  assert.ok(critique(holes, { move: 'squat' }).notes.some((n) => /no usable picture/.test(n)));
+  assert.equal(build(frames).missed, 0);
+});
+
 test('squat: feet outside the picture are not judged', () => {
   const r = critique(build(film(8, squats(100), { fault: (f) => ({ ...f, image: f.image!.map((l, i) => (i >= 29 ? { ...l, y: l.y + 0.12 } : l)) }) })), { move: 'squat' });
   assert.ok(!r.findings.some((f) => f.id === 'f-heels'));

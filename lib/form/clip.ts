@@ -36,6 +36,8 @@ export interface Clip {
   sure: number[];
   /** Pictures per second that were studied. */
   seenFps: number;
+  /** Share of the time (0 to 1) lost in gaps without a picture of the player, where movement is only guessed. */
+  missed?: number;
 }
 
 export const joint = (c: Clip, f: number, j: number): Vec => {
@@ -281,6 +283,7 @@ export function buildClip(raw: RawFrame[], { aspect, body, standUntil = -Infinit
   const gaps = moving.slice(1).map((f, i) => f.t - moving[i].t);
   const seenFps = 1000 / Math.max(1, median(gaps));
   const fps = seenFps > 42 ? 60 : 30;
+  const missed = gaps.filter((g) => g > 200).reduce((a, g) => a + g, 0) / (moving[moving.length - 1].t - moving[0].t);
   const t0 = moving[0].t;
   const n = Math.floor(((moving[moving.length - 1].t - t0) / 1000) * fps) + 1;
   const at = Array.from({ length: n }, (_, i) => t0 + (i * 1000) / fps);
@@ -408,5 +411,5 @@ export function buildClip(raw: RawFrame[], { aspect, body, standUntil = -Infinit
   // The model also guesses joints outside the picture. Those don't count as seen.
   const clearly = (l: Landmark) => (l.visibility ?? 1) > 0.5 && l.y < 1 && l.y > 0 && l.x > 0 && l.x < 1;
   const sure = FROM_LANDMARK.map((ids) => moving.filter((f) => ids.every((i) => clearly(f.image![i]))).length / Math.max(1, raw.filter((f) => f.t > standUntil).length));
-  return { fps, n, joints, ball, ballR, lengths, body, sure, seenFps: Math.round(seenFps) };
+  return { fps, n, joints, ball, ballR, lengths, body, sure, seenFps: Math.round(seenFps), missed: Math.round(missed * 100) / 100 };
 }

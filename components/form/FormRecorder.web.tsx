@@ -11,6 +11,7 @@ import { useCast, useCastView } from '@/hooks/useCast';
 import { useShareCamera } from '@/hooks/useShareCamera';
 import { cue } from '@/lib/feedback';
 import { buildClip } from '@/lib/form/clip';
+import { openEncoder, type Encoder } from '@/lib/form/encode';
 import { critique } from '@/lib/form/critique';
 import { study, type Shot } from '@/lib/form/study';
 import { bodyVisible, cameraFit, L, visibleSide } from '@/lib/pose/geometry';
@@ -76,6 +77,7 @@ export function FormRecorder({ move, foot, body, experience, onDone, onCancel }:
     let cancelled = false;
     let raf = 0;
     let stream: MediaStream | null = null;
+    let encoder: Encoder | null = null;
 
     (async () => {
       try {
@@ -97,6 +99,8 @@ export function FormRecorder({ move, foot, body, experience, onDone, onCancel }:
         small.width = Math.round(video.videoWidth * shrink);
         small.height = Math.round(video.videoHeight * shrink);
         const pen = small.getContext('2d')!;
+        encoder = openEncoder();
+        const jpeg = encoder;
 
         let at: Phase = 'find';
         let since = performance.now();
@@ -117,18 +121,14 @@ export function FormRecorder({ move, foot, body, experience, onDone, onCancel }:
 
         const keep = (t: number) => {
           // A busy phone skips a picture rather than falling further and further behind.
-          if (pending > 8) return;
+          if (pending > 20) return;
           pending++;
           pen.drawImage(video, 0, 0, small.width, small.height);
           const list = shots;
-          small.toBlob(
-            (picture) => {
-              pending--;
-              if (picture) list.push({ t, picture });
-            },
-            'image/jpeg',
-            0.85,
-          );
+          void jpeg.save(small).then((picture) => {
+            pending--;
+            if (picture) list.push({ t, picture });
+          });
         };
 
         const finish = async () => {
@@ -230,6 +230,7 @@ export function FormRecorder({ move, foot, body, experience, onDone, onCancel }:
     return () => {
       cancelled = true;
       cancelAnimationFrame(raf);
+      encoder?.close();
       stream?.getTracks().forEach((t) => t.stop());
     };
     // Another camera or picture size means opening it again.
