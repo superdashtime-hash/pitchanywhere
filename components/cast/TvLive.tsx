@@ -21,7 +21,11 @@ export type TvLayout = 'plain' | 'side' | 'over';
 
 /** A drill or a running workout on the TV. `since` is how long ago the view was current. */
 export function TvLive({ view, since, layout }: { view: CastView; since: number; layout: TvLayout }) {
-  const { u, wide } = useUnit();
+  const { width, height } = useWindowDimensions();
+  const unit = useUnit();
+  const { wide } = unit;
+  // Under the picture there is less than half the screen to share.
+  const u = layout === 'side' && !wide ? Math.min(width / 720, (height * 0.45) / 620) : unit.u;
   const drill = view.drillId ? getDrill(view.drillId) : undefined;
 
   if (layout === 'over') {
@@ -61,7 +65,7 @@ export function TvLive({ view, since, layout }: { view: CastView; since: number;
   return (
     <View className="flex-1" style={{ paddingHorizontal: (side ? 32 : 48) * u, paddingVertical: 32 * u, gap: 18 * u }}>
       <Title view={view} size={(side ? 40 : 48) * u} />
-      <View className={`flex-1 items-center justify-center ${wide ? 'flex-row' : ''} ${side ? 'flex-wrap' : ''}`} style={{ columnGap: (side ? 32 : 48) * u, rowGap: 16 * u }}>
+      <View className={`flex-1 items-center justify-center ${wide || side ? 'flex-row' : ''} ${side && wide ? 'flex-wrap' : ''}`} style={{ columnGap: (side ? 32 : 48) * u, rowGap: 16 * u }}>
         {view.clock && <Clock view={view} since={since} size={(side ? 130 : 180) * u} bar />}
         {view.big && (
           <View style={{ minWidth: (side ? 200 : 300) * u }}>
