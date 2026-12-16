@@ -25,35 +25,34 @@ export function TvLive({ view, since, layout }: { view: CastView; since: number;
   const drill = view.drillId ? getDrill(view.drillId) : undefined;
 
   if (layout === 'over') {
+    // Everything at the top, so nothing covers the player's feet.
     return (
-      <View className="flex-1 justify-between" style={{ padding: 28 * u, gap: 16 * u }}>
-        <View className="flex-row items-start justify-between" style={{ gap: 20 * u }}>
+      <View className="flex-1 flex-row items-start" style={{ padding: 24 * u, gap: 18 * u }}>
+        <View className="items-start" style={{ gap: 14 * u }}>
           {view.big ? (
             <View className="rounded-3xl bg-ink/80" style={{ paddingHorizontal: 28 * u, paddingVertical: 10 * u }}>
               <Big stat={view.big} size={130 * u} />
             </View>
           ) : drill ? (
-            <View style={{ width: 330 * u }}>
+            <View style={{ width: 300 * u }}>
               <PitchDiagram key={drill.id} diagram={drill.diagram} compact autoPlay />
             </View>
-          ) : (
-            <View />
-          )}
-          {view.clock && (
-            <View className="rounded-3xl bg-ink/80" style={{ paddingHorizontal: 28 * u, paddingVertical: 10 * u }}>
-              <Clock view={view} since={since} size={110 * u} />
-            </View>
-          )}
+          ) : null}
+          {view.stats?.map((s) => (
+            <Stats key={s.label} stats={[s]} u={u} />
+          ))}
         </View>
-        <View style={{ gap: 12 * u }}>
-          <View className="flex-row items-end justify-between" style={{ gap: 16 * u }}>
-            <View className="shrink rounded-2xl bg-ink/80" style={{ paddingHorizontal: 20 * u, paddingVertical: 8 * u }}>
-              <Title view={view} size={32 * u} />
-            </View>
-            <Stats stats={view.stats} u={u} />
+        <View className="flex-1" style={{ gap: 12 * u }}>
+          <View className="self-start rounded-2xl bg-ink/80" style={{ paddingHorizontal: 20 * u, paddingVertical: 8 * u }}>
+            <Title view={view} size={30 * u} />
           </View>
-          <Cue cue={view.cue} u={u} />
+          <Cue cue={view.cue} u={u * 0.85} />
         </View>
+        {view.clock && (
+          <View className="rounded-3xl bg-ink/80" style={{ paddingHorizontal: 28 * u, paddingVertical: 10 * u }}>
+            <Clock view={view} since={since} size={110 * u} />
+          </View>
+        )}
       </View>
     );
   }
