@@ -54,15 +54,51 @@ export const unit = (a: Vec): Vec => times(a, 1 / (size(a) || 1));
 export const halfway = (a: Vec, b: Vec): Vec => times(add(a, b), 0.5);
 
 const MIRROR = (i: number) => (i === 0 ? 0 : i <= 10 ? i : i % 2 ? i + 1 : i - 1);
+const LEGS = [L.lKnee, L.rKnee, L.lAnkle, L.rAnkle, L.lHeel, L.rHeel, L.lFoot, L.rFoot];
 const GROUPS = [
   [L.lShoulder, L.rShoulder, L.lHip, L.rHip],
-  [L.lKnee, L.rKnee, L.lAnkle, L.rAnkle, L.lHeel, L.rHeel, L.lFoot, L.rFoot],
+  LEGS,
   [L.lElbow, L.rElbow, L.lWrist, L.rWrist],
 ];
+const apartIn = (a: Landmark, b: Landmark, aspect: number) => Math.hypot((a.x - b.x) * aspect, a.y - b.y);
+
+/**
+ * As one leg passes the other, the model often puts both on the standing one for a moment. Returns those stretches,
+ * first and last picture. Longer than a moment means they really are side by side, as in standing.
+ */
+function passings(frames: RawFrame[], aspect: number): [number, number][] {
+  const out: [number, number][] = [];
+  const together = frames.map((f) => {
+    const im = f.image!;
+    const torso = Math.max(0.05, apartIn(im[L.lShoulder], im[L.lHip], aspect));
+    return apartIn(im[L.lKnee], im[L.rKnee], aspect) < 0.2 * torso && apartIn(im[L.lAnkle], im[L.rAnkle], aspect) < 0.45 * torso;
+  });
+  for (let a = 1; a < frames.length; a++) {
+    if (!together[a]) continue;
+    let b = a;
+    while (b + 1 < frames.length && together[b + 1]) b++;
+    if (b + 1 < frames.length && frames[b + 1].t - frames[a - 1].t < 270) out.push([a, b]);
+    a = b;
+  }
+  return out;
+}
+
+/** Per leg (0 left, 1 right): the pictures where it was only guessed to be on the other one. That's the leg that was on the move. */
+export function mergedLegs(frames: RawFrame[], aspect: number): [Set<number>, Set<number>] {
+  const out: [Set<number>, Set<number>] = [new Set(), new Set()];
+  for (const [a, b] of passings(frames, aspect)) {
+    const [l, r] = [L.lAnkle, L.rAnkle].map((i) => apartIn(frames[a - 1].image![i], frames[b + 1].image![i], aspect));
+    for (let i = a; i <= b; i++) out[l > r ? 0 : 1].add(i);
+  }
+  return out;
+}
+
 /** Changing your mind about which leg is which costs this many metres of sudden movement. */
 const SWITCH_COST = 0.05;
 /** What it costs to disagree with the model for one picture, in the same metres. It's wrong now and then, but rarely for long. */
 const DOUBT = 0.05;
+/** Metres the limbs must have moved, on average, for the model's label to count as a new opinion. */
+const NEW_POSE = 0.2;
 /** How much a limb keeps going the way it was going. Two legs swinging past each other don't bounce. */
 const MOMENTUM = 0.8;
 
@@ -71,11 +107,17 @@ const MOMENTUM = 0.8;
  * move most smoothly: they travel little, keep their momentum, and mostly carry the side the model gave them.
  */
 export function untangle(frames: RawFrame[], aspect: number): RawFrame[] {
-  const seen = frames.filter((f) => f.image && f.world);
+  const all = frames.filter((f) => f.image && f.world);
   const out = frames.map((f) => ({ ...f, image: f.image && [...f.image], world: f.world && [...f.world] }));
-  if (seen.length < 3) return out;
-  const result = out.filter((f) => f.image && f.world);
+  if (all.length < 3) return out;
+  const results = out.filter((f) => f.image && f.world);
+  const blind = new Set(passings(all, aspect).flatMap(([a, b]) => Array.from({ length: b - a + 1 }, (_, i) => a + i)));
   for (const group of GROUPS) {
+    // With both legs in one place either label fits, which would let the solver change its mind for free. Look past those.
+    const used = all.flatMap((_, i) => (group === LEGS && blind.has(i) ? [] : [i]));
+    if (used.length < 3) continue;
+    const seen = used.map((i) => all[i]);
+    const result = used.map((i) => results[i]);
     const key = group.slice(0, 4);
     // Where each joint is, for both labellings, in metres: twice in the picture's plane and once in depth.
     const spots = seen.map((f) => {
@@ -108,13 +150,16 @@ export function untangle(frames: RawFrame[], aspect: number): RawFrame[] {
         }, 0) / key.length
       );
     };
-    // Standing still says the same thing over and over, and limbs in the same place say nothing: neither counts for much.
+    // The model's label counts once per pose: standing still repeats one opinion over and over. And limbs in the same
+    // place say nothing about which is which.
+    let last = 0;
     const doubt = seen.map((_, n) => {
-      if (!n) return 0;
+      const fresh = [0, 1].every((s) => key.reduce((sum, _k, j) => sum + gap(spots[n][s][j].at.map((v, x) => v - spots[last][0][j].at[x])), 0) / key.length > NEW_POSE);
+      if (n && !fresh) return 0;
+      last = n;
       const apart = key.reduce((sum, _k, j) => sum + gap(spots[n][0][j].at.map((v, x) => v - spots[n][1][j].at[x])) / 2, 0) / key.length;
-      const moved = Math.min(travel(n, 0, 0), travel(n, 0, 1));
       const sure = key.reduce((sum, _k, j) => sum + spots[n][0][j].sure, 0) / key.length;
-      return DOUBT * sure * Math.min(1, apart / 0.25) * Math.min(1, moved / 0.06);
+      return DOUBT * sure * Math.min(1, apart / 0.25);
     });
     // A state is the labelling of this picture and the one before: 0 = as given, 1 = swapped.
     let cost = [0, 1, 2, 3].map((st) => {
@@ -146,31 +191,19 @@ export function untangle(frames: RawFrame[], aspect: number): RawFrame[] {
       if (n >= 2) st = from[n - 2][st] * 2 + (st >> 1);
     }
   }
-  return out;
-}
-
-/**
- * As one leg passes the other, the model often puts both on the standing one for a moment. Per leg (0 left, 1 right): the
- * pictures where it was only placed there because it couldn't be seen. That's the leg that was on the move.
- */
-export function mergedLegs(frames: RawFrame[], aspect: number): [Set<number>, Set<number>] {
-  const out: [Set<number>, Set<number>] = [new Set(), new Set()];
-  const gap = (a: Landmark, b: Landmark) => Math.hypot((a.x - b.x) * aspect, a.y - b.y);
-  const together = frames.map((f) => {
-    const im = f.image!;
-    const torso = Math.max(0.05, gap(im[L.lShoulder], im[L.lHip]));
-    return gap(im[L.lKnee], im[L.rKnee]) < 0.2 * torso && gap(im[L.lAnkle], im[L.rAnkle]) < 0.45 * torso;
-  });
-  for (let a = 1; a < frames.length; a++) {
-    if (!together[a]) continue;
-    let b = a;
-    while (b + 1 < frames.length && together[b + 1]) b++;
-    // Longer than this they really are side by side, as in standing.
-    if (b + 1 < frames.length && frames[b + 1].t - frames[a - 1].t < 270) {
-      const [l, r] = [L.lAnkle, L.rAnkle].map((i) => gap(frames[a - 1].image![i], frames[b + 1].image![i]));
-      for (let i = a; i <= b; i++) out[l > r ? 0 : 1].add(i);
+  // While passing, only the leg that stands still was really seen: give it the spot nearest to where it was.
+  for (const [a, b] of passings(all, aspect)) {
+    const [l, r] = [L.lAnkle, L.rAnkle].map((i) => apartIn(results[a - 1].image![i], results[b + 1].image![i], aspect));
+    const still = l > r ? L.rAnkle : L.lAnkle;
+    for (let n = a; n <= b; n++) {
+      const here = all[n].image!;
+      const was = results[a - 1].image![still];
+      if (apartIn(here[MIRROR(still)], was, aspect) >= apartIn(here[still], was, aspect)) continue;
+      for (const i of LEGS) {
+        results[n].image![i] = here[MIRROR(i)];
+        results[n].world![i] = all[n].world![MIRROR(i)];
+      }
     }
-    a = b;
   }
   return out;
 }

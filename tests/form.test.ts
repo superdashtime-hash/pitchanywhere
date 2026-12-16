@@ -165,7 +165,7 @@ test('untangle: legs mixed up for part of the recording are put back', () => {
 
 /** A real kick, where the model flips left and right for single pictures and puts both legs on the standing one as they pass. */
 const KICK = JSON.parse(readFileSync(new URL('./data/kick.json', import.meta.url), 'utf8')) as { aspect: number; flipped: number[]; merged: number[]; rows: ({ image: number[]; world: number[] } | null)[] };
-const kickFrames = (hold: number) =>
+const kickFrames = (hold: number, shake = 0) =>
   [...Array(hold).fill(0), ...KICK.rows.keys()].map((r: number, n): RawFrame => {
     const row = KICK.rows[r];
     if (!row) return { t: n * 33.3 };
@@ -173,8 +173,8 @@ const kickFrames = (hold: number) =>
     const world: Landmark[] = Array.from({ length: 33 }, () => ({ x: 0, y: 0, z: 0, visibility: 1 }));
     image[11] = image[12] = { x: 0.45, y: 0.5, z: 0, visibility: 1 };
     [25, 26, 27, 28].forEach((i, k) => {
-      image[i] = { x: row.image[k * 3] / 1000, y: row.image[k * 3 + 1] / 1000, z: 0, visibility: row.image[k * 3 + 2] / 100 };
-      world[i] = { x: row.world[k * 3] / 100, y: row.world[k * 3 + 1] / 100, z: row.world[k * 3 + 2] / 100, visibility: 1 };
+      image[i] = { x: row.image[k * 3] / 1000 + noise(shake), y: row.image[k * 3 + 1] / 1000 + noise(shake), z: 0, visibility: row.image[k * 3 + 2] / 100 };
+      world[i] = { x: row.world[k * 3] / 100 + noise(shake * 4), y: row.world[k * 3 + 1] / 100 + noise(shake * 4), z: row.world[k * 3 + 2] / 100 + noise(shake * 8), visibility: 1 };
     });
     return { t: n * 33.3, image, world };
   });
@@ -189,6 +189,18 @@ test('untangle: a real kick stays on one leg', () => {
     });
     assert.deepEqual(wrong, [], `after standing for ${hold} pictures`);
   }
+});
+
+test('untangle: the kick survives small differences in what the model sees', () => {
+  let bad = 0;
+  for (let round = 0; round < 60; round++) {
+    const raw = kickFrames([0, 20, 60][round % 3], 0.008);
+    const hold = [0, 20, 60][round % 3];
+    const fixed = untangle(raw, KICK.aspect);
+    // From the run-up to the top of the follow-through.
+    if (KICK.rows.some((row, r) => row && r > 0 && r < 29 && !KICK.merged.includes(r) && (fixed[hold + r].image![27].x !== raw[hold + r].image![27].x) !== KICK.flipped.includes(r))) bad++;
+  }
+  assert.ok(bad <= 3, `${bad} of 60 went wrong`);
 });
 
 test('3D: a leg that is put on the standing one while passing counts as hidden', () => {
