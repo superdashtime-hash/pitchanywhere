@@ -16,6 +16,9 @@ interface CastApi {
   target: CastTarget | null;
   /** For sending the camera picture. Null when there is no TV or the player keeps the picture to themselves. */
   camera: CameraLink | null;
+  /** The TV asked for pictures over the internet, which the player hasn't allowed. Answered by the `tvRelay` setting or `notNow`. */
+  relayWanted: boolean;
+  notNow: () => void;
   /** Why sending stopped working, in plain words. */
   error: string | null;
   /** The TV code used last time. */
@@ -35,6 +38,8 @@ export function CastProvider({ children }: { children: ReactNode }) {
   const { settings } = useAppState();
   const [target, setTarget] = useState<CastTarget | null>(null);
   const [cameraLink, setCameraLink] = useState<CameraLink | null>(null);
+  /** Once per connection to a TV. */
+  const [relayAsk, setRelayAsk] = useState<'no' | 'asked' | 'refused'>('no');
   const [error, setError] = useState<string | null>(null);
   const [lastCode, setLastCode] = useState('');
   const views = useRef(new Map<string, { priority: number; view: CastView }>());
@@ -65,6 +70,7 @@ export function CastProvider({ children }: { children: ReactNode }) {
     setError(null);
     setTarget(to);
     setCameraLink(camera);
+    setRelayAsk('no');
     sender.show(current(), Date.now());
   }, []);
 
@@ -146,8 +152,24 @@ export function CastProvider({ children }: { children: ReactNode }) {
     if (!user && target?.via === 'code') stop();
   }, [user, target, stop]);
 
-  const camera = useMemo(() => (target && settings.tvCamera && cameraLink ? { ...cameraLink, relay: target.via === 'code' && settings.tvRelay } : null), [target, settings.tvCamera, settings.tvRelay, cameraLink]);
-  const api = useMemo<CastApi>(() => ({ target, camera, error, lastCode, toScreen, toWindow, toCode, stop }), [target, camera, error, lastCode, toScreen, toWindow, toCode, stop]);
+  const camera = useMemo<CameraLink | null>(() => {
+    if (!target || !settings.tvCamera || !cameraLink) return null;
+    return {
+      ...cameraLink,
+      relay: target.via === 'code' && settings.tvRelay,
+      listen: (onSignal) =>
+        cameraLink.listen((s) => {
+          if (s.rtc === 'ask') setRelayAsk((a) => (a === 'no' ? 'asked' : a));
+          onSignal(s);
+        }),
+    };
+  }, [target, settings.tvCamera, settings.tvRelay, cameraLink]);
+  const relayWanted = relayAsk === 'asked' && target?.via === 'code' && camera !== null && !camera.relay;
+  const notNow = useCallback(() => setRelayAsk('refused'), []);
+  const api = useMemo<CastApi>(
+    () => ({ target, camera, relayWanted, notNow, error, lastCode, toScreen, toWindow, toCode, stop }),
+    [target, camera, relayWanted, notNow, error, lastCode, toScreen, toWindow, toCode, stop],
+  );
   return (
     <ShowCtx.Provider value={show}>
       <Ctx.Provider value={api}>{children}</Ctx.Provider>

@@ -50,6 +50,20 @@ test('sessions and favourites are unions; cloud restores setup and coach', () =>
   assert.equal(m.trainer.profile?.name, 'Kai');
 });
 
+test('a setting changed here but not sent yet survives a restart; the rest follows the account', () => {
+  const mine = local({ settings: { ...local().settings, tvRelay: true } });
+  const agreed = { setup: local().setup, settings: local().settings };
+  const cloud: CloudSnapshot = {
+    doc: { schema: 1, updatedAt: 1, setup: { ...local().setup, minutes: 30 }, settings: { ...local().settings, voice: true }, trainer: local().trainer, favorites: [], completedChallenges: [] },
+    sessions: [], formChecks: [],
+  };
+  const m = mergeData(mine, cloud, agreed);
+  assert.equal(m.settings.tvRelay, true);
+  assert.equal(m.settings.voice, true);
+  assert.equal(m.setup.minutes, 30);
+  assert.equal(mergeData(mine, cloud).settings.tvRelay, false);
+});
+
 test('same program on two devices keeps completed days from both', () => {
   const r = generateRegimen(a, undefined, 7);
   const mine = { ...r, days: r.days.map((d, i) => (i === 0 ? { ...d, completedAt: 100 } : d)) };

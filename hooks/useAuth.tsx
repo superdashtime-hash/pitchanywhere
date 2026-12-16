@@ -3,9 +3,9 @@ import type { User } from 'firebase/auth';
 
 import { useAppState } from '@/hooks/useAppState';
 import { clearCode } from '@/lib/cast/cloud';
-import { deleteCloudData, knownIds, mergeData, pullCloud, pushCloud } from '@/lib/cloudSync';
+import { deleteCloudData, knownIds, mergeData, pullCloud, pushCloud, type Prefs } from '@/lib/cloudSync';
 import { authErrorMessage, isFirebaseConfigured, loadFirebase } from '@/lib/firebase';
-import { KEYS, loadJSON } from '@/lib/storage';
+import { KEYS, loadJSON, saveJSON } from '@/lib/storage';
 
 export type SyncStatus = 'off' | 'syncing' | 'synced' | 'error';
 
@@ -35,6 +35,9 @@ interface AuthState {
 const Ctx = createContext<AuthState | null>(null);
 
 const toAuthUser = (u: User | null): AuthUser | null => (u ? { uid: u.uid, email: u.email, displayName: u.displayName } : null);
+
+type Agreed = Prefs & { uid: string };
+const remember = (uid: string, { setup, settings }: Prefs) => void saveJSON<Agreed>(KEYS.synced, { uid, setup, settings });
 
 /** Errors thrown by the actions carry a friendly message. */
 function friendly(e: unknown): Error {
@@ -84,12 +87,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setSyncError(null);
       try {
         const fb = await loadFirebase();
-        const snap = await pullCloud(fb, uid);
-        const merged = mergeData(exportRef.current(), snap);
+        const [snap, agreed] = await Promise.all([pullCloud(fb, uid), loadJSON<Agreed | null>(KEYS.synced, null)]);
+        const merged = mergeData(exportRef.current(), snap, agreed?.uid === uid ? agreed : null);
         importData(merged);
         known.current = knownIds(snap);
-        await pushCloud(fb, uid, merged, known.current);
+        // From here on changes are sent as they happen, also those made during this push.
         mergedFor.current = uid;
+        await pushCloud(fb, uid, merged, known.current);
+        remember(uid, merged);
         setSync('synced');
         setLastSyncedAt(Date.now());
       } catch (e) {
@@ -118,9 +123,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const uid = user.uid;
     const t = setTimeout(() => {
       setSync('syncing');
+      const data = exportRef.current();
       loadFirebase()
-        .then((fb) => pushCloud(fb, uid, exportRef.current(), known.current))
+        .then((fb) => pushCloud(fb, uid, data, known.current))
         .then(() => {
+          remember(uid, data);
           setSync('synced');
           setSyncError(null);
           setLastSyncedAt(Date.now());

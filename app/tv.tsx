@@ -22,8 +22,8 @@ const WAKE_TAG = 'pitchanywhere-tv';
 
 const TROUBLE: Record<CameraTrouble, string> = {
   unsupported: 'This TV’s browser can’t show the camera picture. A laptop or another device with a newer browser can.',
-  hidden: 'The camera picture can’t get through because a browser is hiding its address. On your phone, tap the gear on the camera picture and turn on “Use the internet if the TV can’t be reached”.',
-  unreachable: 'The camera picture can’t reach this TV directly. On your phone, tap the gear on the camera picture and turn on “Use the internet if the TV can’t be reached”.',
+  hidden: 'The camera picture can’t get through because a browser is hiding its address. Tap “Send it” on your phone to use the internet instead. No question there? Tap the gear on the camera picture.',
+  unreachable: 'The camera picture can’t reach this TV directly. Tap “Send it” on your phone to use the internet instead. No question there? Tap the gear on the camera picture.',
 };
 
 /** The big-screen side of casting: open this page on a TV, or let the phone open it there. */

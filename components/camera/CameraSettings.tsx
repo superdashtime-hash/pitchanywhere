@@ -6,6 +6,7 @@ import { Button } from '@/components/ui';
 import { COLORS } from '@/constants/options';
 import { useAppState } from '@/hooks/useAppState';
 import { cameraCan, setCameraSettings, useCameraSettings } from '@/hooks/useCameraSettings';
+import { useCast } from '@/hooks/useCast';
 import { isFirebaseConfigured } from '@/lib/firebase';
 import { CAMERA_DEFAULTS } from '@/lib/pose/cameraOptions';
 
@@ -13,7 +14,8 @@ import { CAMERA_DEFAULTS } from '@/lib/pose/cameraOptions';
 export function CameraSettingsButton({ onOpen, onClose }: { onOpen: () => void; onClose: () => void }) {
   const [open, setOpen] = useState(false);
   return (
-    <View pointerEvents="box-none" className="absolute bottom-3 right-3">
+    <View pointerEvents="box-none" className="absolute inset-x-3 bottom-3 items-end gap-2">
+      <RelayQuestion />
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Camera settings"
@@ -33,6 +35,23 @@ export function CameraSettingsButton({ onOpen, onClose }: { onOpen: () => void; 
           }}
         />
       )}
+    </View>
+  );
+}
+
+/** The TV can't be reached directly and the player hasn't said whether pictures may go over the internet. */
+function RelayQuestion() {
+  const { relayWanted, notNow } = useCast();
+  const { setSettings } = useAppState();
+  if (!relayWanted) return null;
+  return (
+    <View accessibilityRole="alert" className="w-full max-w-xl gap-3 self-center rounded-2xl border border-amber bg-ink p-4">
+      <Text className="text-base font-bold text-white">Your TV can’t get the camera picture directly</Text>
+      <Text className="text-sm leading-5 text-slate-200">Send it over the internet instead? Pictures are encrypted on your phone for this TV and deleted when you stop.</Text>
+      <View className="flex-row gap-2">
+        <Button className="flex-1" label="Not now" variant="secondary" onPress={notNow} />
+        <Button className="flex-1" label="Send it" icon="tv" onPress={() => setSettings({ tvRelay: true })} />
+      </View>
     </View>
   );
 }

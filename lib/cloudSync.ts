@@ -63,13 +63,26 @@ export function mergeTrainer(local: TrainerState, cloud: TrainerState | undefine
   return { profile, regimen: a.regimen ? mergeRegimen(a.regimen, b.regimen) : b.regimen };
 }
 
+export type Prefs = Pick<SyncedData, 'setup' | 'settings'>;
+
+/** The cloud wins, but a change that didn't reach it yet (made offline, or just before the app was closed) is kept. */
+function mergePrefs<T extends object>(local: T, cloud: T | undefined, agreed: T | undefined): T {
+  if (!cloud) return local;
+  const out = { ...local, ...cloud };
+  if (!agreed) return out;
+  for (const k of Object.keys(local) as (keyof T)[]) {
+    if (k in agreed && JSON.stringify(local[k]) !== JSON.stringify(agreed[k])) out[k] = local[k];
+  }
+  return out;
+}
+
 /**
  * Merge this device's data with the cloud copy. Logs, favourites and
  * challenges are unions; the coach keeps the newest program; setup and
  * settings come from the cloud when it has them (signing in on a new phone
- * restores your preferences).
+ * restores your preferences), except what was changed here since `agreed`.
  */
-export function mergeData(local: SyncedData, cloud: CloudSnapshot): SyncedData {
+export function mergeData(local: SyncedData, cloud: CloudSnapshot, agreed?: Prefs | null): SyncedData {
   const d = cloud.doc;
   return {
     progress: {
@@ -79,8 +92,8 @@ export function mergeData(local: SyncedData, cloud: CloudSnapshot): SyncedData {
       favorites: [...new Set([...local.progress.favorites, ...(d?.favorites ?? [])])],
       completedChallenges: [...new Set([...local.progress.completedChallenges, ...(d?.completedChallenges ?? [])])],
     },
-    setup: d?.setup ?? local.setup,
-    settings: d?.settings ? { ...local.settings, ...d.settings } : local.settings,
+    setup: mergePrefs(local.setup, d?.setup, agreed?.setup),
+    settings: mergePrefs(local.settings, d?.settings, agreed?.settings),
     trainer: mergeTrainer(local.trainer, d?.trainer),
   };
 }

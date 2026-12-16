@@ -35,6 +35,8 @@ export const KEYS = {
   setup: 'pitchanywhere.setup.v1',
   settings: 'pitchanywhere.settings.v1',
   trainer: 'pitchanywhere.trainer.v1',
+  /** Preferences as this device and the account last agreed on them. */
+  synced: 'pitchanywhere.synced.v1',
   /** Camera choices for this device. */
   camera: 'pitchanywhere.camera.v1',
   /** How many camera pictures went through the database today. */
