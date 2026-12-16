@@ -63,6 +63,20 @@ jobs:
           EXPO_PUBLIC_FIREBASE_APP_ID: ${{ vars.EXPO_PUBLIC_FIREBASE_APP_ID }}
         run: npx expo export -p web
 
+      - name: Make the site installable
+        env:
+          BASE: ${{ steps.base.outputs.path }}
+        run: |
+          # Added after the export: a custom app/+html.tsx drops Expo's own script and style tags.
+          TAGS="<title>PitchAnywhere</title><meta name=\"theme-color\" content=\"#0F172A\"/><link rel=\"manifest\" href=\"$BASE/manifest.json\"/><link rel=\"apple-touch-icon\" href=\"$BASE/apple-touch-icon.png\"/>"
+          find dist -name '*.html' -exec sed -i "s|</head>|$TAGS</head>|" {} +
+          # Never deploy a page without its app code, styles or manifest.
+          for page in dist/index.html dist/coach.html dist/account.html; do
+            for needle in '/_expo/static/js/web/entry-' '/_expo/static/css/' 'react-native-stylesheet' 'rel="manifest"'; do
+              grep -q -- "$needle" "$page" || { echo "::error::$page is missing $needle"; exit 1; }
+            done
+          done
+
       - name: Prepare for GitHub Pages
         run: |
           # Jekyll would hide the _expo/ folder (leading underscore).
