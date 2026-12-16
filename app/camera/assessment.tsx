@@ -10,6 +10,7 @@ import { COLORS } from '@/constants/options';
 import { CAMERA_MAP, ISSUE_ADVICE } from '@/data/cameraExercises';
 import { DRILL_MAP } from '@/data/drills';
 import { useAppState } from '@/hooks/useAppState';
+import { useStartWorkout } from '@/hooks/useStartWorkout';
 import { ASSESSMENT_CHECKS, assessmentReports, ballSkillTests, overallChange, overallRating, rating, weakSkills, type AssessmentReport } from '@/lib/assessment';
 import { unlockAudio } from '@/lib/feedback';
 import { enterFullscreen } from '@/lib/fullscreen';
@@ -30,7 +31,8 @@ const scored = (r: RunResult) => r.summary.trackedMs >= 5000 && (r.summary.reps 
 const scoreColor = (s: number) => (s >= 70 ? COLORS.pitch : s >= 50 ? COLORS.amber : COLORS.rose);
 
 export default function FullAssessment() {
-  const { ready, progress, logFormCheck, setup, startPlan } = useAppState();
+  const { ready, progress, logFormCheck, setup } = useAppState();
+  const startWorkout = useStartWorkout();
   const [stage, setStage] = useState<'home' | 'camera' | 'skills'>('home');
   const [problem, setProblem] = useState(false);
   // Camera results wait here until the ball skills are in, because saved checks never change.
@@ -115,10 +117,7 @@ export default function FullAssessment() {
         <Report
           report={last}
           previous={reports[reports.length - 2]}
-          onTrain={() => {
-            startPlan(generateSession({ ...setup, focus: weakSkills(last) }));
-            router.navigate('/train');
-          }}
+          onTrain={() => startWorkout(generateSession({ ...setup, focus: weakSkills(last) }))}
         />
       ) : (
         <Header eyebrow="Camera coach" title="Full form and skills assessment" subtitle="Your whole game in about 6 minutes, with a score for each part and the drills to fix what’s weak." />

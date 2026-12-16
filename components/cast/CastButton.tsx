@@ -1,10 +1,11 @@
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Modal, Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
 
 import { Ionicons } from '@/components/Icon';
 import { Button, Card } from '@/components/ui';
 import { COLORS } from '@/constants/options';
+import { useAppState } from '@/hooks/useAppState';
 import { useAuth } from '@/hooks/useAuth';
 import { useCast } from '@/hooks/useCast';
 import { cleanCode, CODE_LENGTH, isCode, prettyCode } from '@/lib/cast/code';
@@ -33,6 +34,7 @@ export function CastButton() {
 function CastSheet({ onClose }: { onClose: () => void }) {
   const { target, error, lastCode, toScreen, toWindow, toCode, stop } = useCast();
   const { user, configured } = useAuth();
+  const { settings, setSettings } = useAppState();
   const [typed, setTyped] = useState(lastCode);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
@@ -67,6 +69,20 @@ function CastSheet({ onClose }: { onClose: () => void }) {
               </Pressable>
             </View>
 
+            <View className="flex-row items-center justify-between gap-3">
+              <View className="flex-1">
+                <Text className="text-sm font-bold text-white">Show my camera on the TV</Text>
+                <Text className="text-xs leading-4 text-ink-soft">The picture goes straight to the TV over your own Wi-Fi. It’s never uploaded or saved.</Text>
+              </View>
+              <Switch
+                accessibilityLabel="Show my camera on the TV"
+                value={settings.tvCamera}
+                onValueChange={(tvCamera) => setSettings({ tvCamera })}
+                trackColor={{ true: COLORS.pitch, false: COLORS.line }}
+                thumbColor={COLORS.white}
+              />
+            </View>
+
             {target ? (
               <Card className="gap-3 border-pitch">
                 <Text className="text-base font-bold text-white">
@@ -76,8 +92,8 @@ function CastSheet({ onClose }: { onClose: () => void }) {
                   {target.via === 'window'
                     ? 'Drag the window to your other screen and make it full screen.'
                     : target.via === 'code'
-                      ? 'Start a workout and the timer, cues and live count appear on the TV. If the TV still shows its code, check that the codes match.'
-                      : 'Start a workout and the timer, cues and live count appear on the TV.'}
+                      ? 'Start a workout and it appears on the TV. If the TV still shows its code, check that the codes match. For the camera picture, phone and TV need to be on the same Wi-Fi.'
+                      : 'Start a workout and it appears on the TV.'}
                 </Text>
                 {error && <Text className="text-sm text-amber">{error}</Text>}
                 <Button label="Stop showing" icon="stop" variant="danger" onPress={stop} />
@@ -85,7 +101,7 @@ function CastSheet({ onClose }: { onClose: () => void }) {
             ) : (
               <>
                 <Text className="text-sm leading-5 text-ink-soft">
-                  Your phone stays the remote, and the camera if you use it. The TV shows the drill, timer, cues and live count. Camera video is never sent.
+                  Your phone stays the remote and the camera. The TV shows you training, with the timer, cues and live count.
                 </Text>
                 {canCast() && (
                   <Card className="gap-3">
@@ -104,10 +120,10 @@ function CastSheet({ onClose }: { onClose: () => void }) {
                       <>
                         <TextInput
                           accessibilityLabel="TV code"
-                          value={code.length > 3 ? prettyCode(code) : code}
+                          value={code.length > 4 ? prettyCode(code) : code}
                           onChangeText={setTyped}
                           onSubmitEditing={sendCode}
-                          placeholder="ABC 234"
+                          placeholder="ABCD 2345"
                           placeholderTextColor={COLORS.soft}
                           autoCapitalize="characters"
                           autoCorrect={false}
@@ -144,7 +160,7 @@ function CastSheet({ onClose }: { onClose: () => void }) {
                   </Text>
                 ) : null}
                 <Text className="text-xs leading-4 text-ink-soft">
-                  To show your whole phone screen, camera included, use the phone’s own mirroring: AirPlay on iPhone, Cast or Smart View on Android.
+                  To mirror your whole phone screen instead, use the phone’s own button: AirPlay on iPhone, Cast or Smart View on Android.
                 </Text>
               </>
             )}

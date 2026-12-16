@@ -4,21 +4,21 @@ import { useEffect, useRef, useState } from 'react';
 import { Platform, Pressable, Text, useWindowDimensions, View } from 'react-native';
 
 import { Ionicons } from '@/components/Icon';
-import { PitchDiagram } from '@/components/PitchDiagram';
-import { formatSeconds } from '@/components/ui';
+import { TvLive, useUnit, type TvLayout } from '@/components/cast/TvLive';
+import { TvPicture } from '@/components/cast/TvPicture';
 import { COLORS } from '@/constants/options';
-import { getDrill } from '@/data/drills';
 import { useFullscreen } from '@/hooks/useFullscreen';
-import { watchCode } from '@/lib/cast/cloud';
+import type { CameraLink } from '@/lib/cast/camera';
+import { cameraByCode, watchCode } from '@/lib/cast/cloud';
 import { isCode, newCode, prettyCode } from '@/lib/cast/code';
 import { listen } from '@/lib/cast/screens';
-import { clockAt, LOST_MS, type CastMessage, type CastTone, type CastView } from '@/lib/cast/view';
+import { LOST_MS, type CastMessage, type CastView } from '@/lib/cast/view';
 import { isFirebaseConfigured } from '@/lib/firebase';
 import { canFullscreen, enterFullscreen } from '@/lib/fullscreen';
+import { cameraFit } from '@/lib/pose/geometry';
 import { KEYS, loadJSON, saveJSON } from '@/lib/storage';
 
 const WAKE_TAG = 'pitchanywhere-tv';
-const TONE: Record<CastTone, string> = { go: COLORS.pitch, rest: COLORS.sky, wait: COLORS.amber };
 
 /** The big-screen side of casting: open this page on a TV, or let the phone open it there. */
 export default function Tv() {
@@ -27,6 +27,10 @@ export default function Tv() {
   const [problem, setProblem] = useState(false);
   const [got, setGot] = useState<{ view: CastView; since: number; at: number } | null>(null);
   const [now, setNow] = useState(0);
+  const [camera, setCamera] = useState<CameraLink | null>(null);
+  /** Width by height of the camera picture, when there is one. */
+  const [aspect, setAspect] = useState<number | null>(null);
+  const { width, height } = useWindowDimensions();
   const first = useRef(true);
 
   // Everything about this device is read after mounting, so the static page matches.
@@ -64,19 +68,39 @@ export default function Tv() {
       setNow(t);
       setGot(m && age < LOST_MS ? { view: m.view, since: t - age, at: t } : null);
     };
-    if (mode === 'screen' || mode === 'window') return listen(mode, take);
+    if (mode === 'screen' || mode === 'window') {
+      const link = listen(mode, take);
+      setCamera(link.camera);
+      return link.stop;
+    }
     if (mode !== 'code' || !code || !isFirebaseConfigured) return;
     first.current = true;
+    setCamera(cameraByCode(code, 'tv'));
     return watchCode(code, take, () => setProblem(true));
   }, [mode, code]);
 
   const lost = got !== null && now - got.at > LOST_MS;
+  const live = got !== null && !lost && got.view.kind === 'live';
+  const wide = width > height;
+  // A wide picture fills the screen. A tall one (a phone propped upright) goes to one side, or on top on a tall screen.
+  const layout: TvLayout = !live || !aspect ? 'plain' : aspect > 1.2 && wide ? 'over' : 'side';
+  const along = layout !== 'side' || !aspect ? 0 : wide ? Math.min(width * 0.55, height * aspect) : Math.min(height * 0.55, width / aspect);
   return (
     <View className="flex-1 bg-ink">
       <Stack.Screen options={{ title: 'PitchAnywhere TV', headerShown: false }} />
       {/* Sizes depend on the screen, and the prebuilt page doesn't know it: draw nothing until mounted. */}
+      {camera && got && !lost && (
+        <View
+          className="absolute overflow-hidden bg-black"
+          style={layout === 'over' ? { top: 0, bottom: 0, left: 0, right: 0 } : wide ? { top: 0, bottom: 0, left: 0, width: along } : { top: 0, left: 0, right: 0, height: along }}
+        >
+          <TvPicture link={camera} fit={layout === 'over' && cameraFit(aspect ?? 1, width / height) === 'cover' ? 'cover' : 'contain'} onAspect={setAspect} />
+        </View>
+      )}
       {mode === null ? null : got && !lost ? (
-        <Show view={got.view} since={Math.max(0, now - got.since)} />
+        <View className="flex-1" style={wide ? { marginLeft: along } : { marginTop: along }}>
+          <Show view={got.view} since={Math.max(0, now - got.since)} layout={layout} />
+        </View>
       ) : (
         <Waiting
           mode={mode}
@@ -93,13 +117,6 @@ export default function Tv() {
       )}
     </View>
   );
-}
-
-/** Sizes are for a 1280×720 screen and scale with it. */
-function useUnit() {
-  const { width, height } = useWindowDimensions();
-  const wide = width > height;
-  return { u: wide ? Math.min(width / 1280, height / 720) : Math.min(width / 720, height / 1100), wide };
 }
 
 function Waiting({ mode, code, lost, problem, onNewCode }: { mode: string | null; code: string; lost: boolean; problem: boolean; onNewCode: () => void }) {
@@ -121,7 +138,7 @@ function Waiting({ mode, code, lost, problem, onNewCode }: { mode: string | null
           <Text className="text-center text-slate-200" style={line}>
             On your phone, tap the TV button in PitchAnywhere and enter this code
           </Text>
-          <Text className="font-black text-white" style={{ fontSize: 150 * u, lineHeight: 180 * u, letterSpacing: 12 * u }}>
+          <Text className="font-black text-white" style={{ fontSize: 130 * u, lineHeight: 160 * u, letterSpacing: 8 * u }}>
             {code ? prettyCode(code) : ' '}
           </Text>
           {problem && (
@@ -158,14 +175,8 @@ function TvButton({ label, onPress }: { label: string; onPress: () => void }) {
   );
 }
 
-function Show({ view, since }: { view: CastView; since: number }) {
-  const { u, wide } = useUnit();
-  const drill = view.drillId ? getDrill(view.drillId) : undefined;
-  const ms = view.clock ? clockAt(view.clock, since) : 0;
-  const secs = view.clock?.up ? Math.floor(ms / 1000) : Math.ceil(ms / 1000);
-  const color = TONE[view.tone ?? 'go'];
-  const paused = view.clock && !view.clock.running;
-  const ending = view.clock?.running && !view.clock.up && secs <= 3;
+function Show({ view, since, layout }: { view: CastView; since: number; layout: TvLayout }) {
+  const { u } = useUnit();
 
   if (view.kind === 'idle') {
     return (
@@ -210,83 +221,5 @@ function Show({ view, since }: { view: CastView; since: number }) {
     );
   }
 
-  return (
-    <View className="flex-1" style={{ paddingHorizontal: 48 * u, paddingVertical: 32 * u, gap: 18 * u }}>
-      <View style={{ gap: 2 * u }}>
-        {view.eyebrow && (
-          <Text className="font-bold uppercase text-pitch" style={{ fontSize: 22 * u, lineHeight: 30 * u, letterSpacing: 2 * u }}>
-            {view.eyebrow}
-          </Text>
-        )}
-        <Text numberOfLines={2} className="font-black text-white" style={{ fontSize: 48 * u, lineHeight: 56 * u }}>
-          {view.title}
-        </Text>
-      </View>
-
-      <View className={`flex-1 items-center justify-center ${wide ? 'flex-row' : ''}`} style={{ gap: 48 * u }}>
-        {view.clock && (
-          <View className="items-center" style={{ minWidth: 420 * u }}>
-            <Text className="font-black" style={{ fontSize: 36 * u, lineHeight: 46 * u, letterSpacing: 6 * u, color: paused ? COLORS.amber : color }}>
-              {paused && view.phase !== 'READY' ? 'PAUSED' : view.phase}
-            </Text>
-            <Text className="font-black" style={{ fontSize: 180 * u, lineHeight: 200 * u, fontVariant: ['tabular-nums'], color: ending ? COLORS.amber : COLORS.white }}>
-              {formatSeconds(secs)}
-            </Text>
-            {view.clock.total ? (
-              <View className="overflow-hidden rounded-full bg-ink-line" style={{ width: 400 * u, height: 14 * u }}>
-                <View style={{ height: '100%', width: `${Math.min(100, (100 * ms) / view.clock.total)}%`, backgroundColor: color }} />
-              </View>
-            ) : null}
-          </View>
-        )}
-        {view.big && (
-          <View className="items-center" style={{ minWidth: 300 * u }}>
-            <Text className="font-black text-pitch" style={{ fontSize: 220 * u, lineHeight: 240 * u, fontVariant: ['tabular-nums'] }}>
-              {view.big.value}
-            </Text>
-            <Text className="text-center font-bold uppercase text-ink-soft" style={{ fontSize: 28 * u, lineHeight: 36 * u }}>
-              {view.big.label}
-            </Text>
-          </View>
-        )}
-        {drill && (
-          <View style={{ width: (view.clock ? 540 : 600) * u }}>
-            <PitchDiagram key={drill.id} diagram={drill.diagram} compact autoPlay />
-          </View>
-        )}
-        {view.lines && view.lines.length > 0 && (
-          <View style={{ gap: 12 * u, width: 520 * u }}>
-            {view.lines.map((l, i) => (
-              <Text key={i} className="text-slate-200" style={{ fontSize: 24 * u, lineHeight: 32 * u }}>
-                {l}
-              </Text>
-            ))}
-          </View>
-        )}
-      </View>
-
-      {view.stats && view.stats.length > 0 && (
-        <View className="flex-row justify-center" style={{ gap: 20 * u }}>
-          {view.stats.map((s) => (
-            <View key={s.label} className="items-center rounded-2xl bg-ink-card" style={{ paddingHorizontal: 28 * u, paddingVertical: 10 * u }}>
-              <Text className="font-black text-white" style={{ fontSize: 34 * u, lineHeight: 42 * u }}>
-                {s.value}
-              </Text>
-              <Text className="font-bold uppercase text-ink-soft" style={{ fontSize: 18 * u, lineHeight: 24 * u }}>
-                {s.label}
-              </Text>
-            </View>
-          ))}
-        </View>
-      )}
-      {view.cue && (
-        <View className="flex-row items-center rounded-2xl border-2 bg-ink-card" style={{ borderColor: view.cue.fix ? COLORS.amber : COLORS.pitch, padding: 18 * u, gap: 18 * u }}>
-          <Ionicons name={view.cue.fix ? 'alert-circle' : 'bulb'} size={44 * u} color={view.cue.fix ? COLORS.amber : COLORS.pitch} />
-          <Text className="flex-1 font-bold text-white" style={{ fontSize: 30 * u, lineHeight: 40 * u }}>
-            {view.cue.text}
-          </Text>
-        </View>
-      )}
-    </View>
-  );
+  return <TvLive view={view} since={since} layout={layout} />;
 }

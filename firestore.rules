@@ -21,7 +21,7 @@ service cloud.firestore {
     match /casts/{code} {
       function mine() {
         return request.auth != null
-          && code.matches('^[A-HJ-NP-Z2-9]{6}$')
+          && code.matches('^[A-HJ-NP-Z2-9]{8}$')
           && request.resource.data.keys().hasOnly(['owner', 'at', 'message'])
           && request.resource.data.owner == request.auth.uid
           && request.resource.data.at == request.time
@@ -34,6 +34,26 @@ service cloud.firestore {
       allow update: if mine()
         && (resource.data.owner == request.auth.uid || resource.data.at < request.time - duration.value(2, 'h'));
       allow delete: if request.auth != null && resource.data.owner == request.auth.uid;
+
+      // How phone and TV find each other to send the camera picture directly: the phone writes "offer", the TV "answer".
+      // The picture itself never passes through here.
+      match /camera/{side} {
+        function sender() {
+          return request.auth != null
+            && get(/databases/$(database)/documents/casts/$(code)).data.owner == request.auth.uid;
+        }
+        function signal() {
+          return request.resource.data.keys().hasOnly(['rtc', 'id', 'tv', 'sdp'])
+            && request.resource.data.rtc == side
+            && request.resource.data.id is string && request.resource.data.id.size() <= 40
+            && request.resource.data.sdp is string && request.resource.data.sdp.size() <= 20000
+            && request.resource.data.get('tv', '') is string && request.resource.data.get('tv', '').size() <= 40;
+        }
+        allow get: if true;
+        allow create, update: if signal()
+          && (side == 'offer' ? sender() : side == 'answer' && exists(/databases/$(database)/documents/casts/$(code)));
+        allow delete: if sender();
+      }
     }
   }
 }

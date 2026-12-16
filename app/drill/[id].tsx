@@ -10,6 +10,7 @@ import { Button, Card, DifficultyBadge, Pill, Screen, formatSeconds } from '@/co
 import { categoryMeta, COLORS, SIZE_LABEL, skillMeta } from '@/constants/options';
 import { DRILLS, getDrill } from '@/data/drills';
 import { useAppState } from '@/hooks/useAppState';
+import { useStartWorkout } from '@/hooks/useStartWorkout';
 import { useCastView } from '@/hooks/useCast';
 import { singleDrillPlan } from '@/lib/sessionGenerator';
 
@@ -21,7 +22,8 @@ export function generateStaticParams(): { id: string }[] {
 export default function DrillDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const drill = getDrill(id);
-  const { progress, toggleFavorite, startPlan } = useAppState();
+  const { progress, toggleFavorite } = useAppState();
+  const startWorkout = useStartWorkout();
 
   useCastView(
     drill
@@ -156,10 +158,7 @@ export default function DrillDetail() {
         <Button
           label="Train this drill"
           icon="play"
-          onPress={() => {
-            startPlan(singleDrillPlan(drill));
-            router.navigate('/train');
-          }}
+          onPress={() => startWorkout(singleDrillPlan(drill))}
         />
         <Button label={fav ? 'Saved to my drills' : 'Save drill (works offline)'} icon={fav ? 'bookmark' : 'bookmark-outline'} variant="ghost" onPress={() => toggleFavorite(drill.id)} />
       </View>

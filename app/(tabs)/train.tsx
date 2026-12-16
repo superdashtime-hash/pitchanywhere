@@ -1,5 +1,5 @@
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Platform, Pressable, Text, View } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
@@ -16,6 +16,7 @@ import { CAMERA_MAP, ISSUE_ADVICE } from '@/data/cameraExercises';
 import { DRILL_MAP } from '@/data/drills';
 import { TIERS } from '@/data/skillTree';
 import { useAppState } from '@/hooks/useAppState';
+import { takeCameraStart, useStartWorkout } from '@/hooks/useStartWorkout';
 import { useCastView } from '@/hooks/useCast';
 import { useWorkout, type Phase, type WorkoutSnapshot } from '@/hooks/useWorkout';
 import { workoutView } from '@/lib/cast/workout';
@@ -67,7 +68,8 @@ function KeepAwake() {
 }
 
 export default function Train() {
-  const { activePlan, startPlan, clearPlan, logSession, logFormCheck, trainer, progress, settings, setSettings, setup, setSetup } = useAppState();
+  const { activePlan, clearPlan, logSession, logFormCheck, trainer, progress, settings, setSettings, setup, setSetup } = useAppState();
+  const startWorkout = useStartWorkout();
   const [summary, setSummary] = useState<Summary | null>(null);
   const [rated, setRated] = useState<string | null>(null);
   const [showDiagram, setShowDiagram] = useState(false);
@@ -149,6 +151,25 @@ export default function Train() {
 
   useEffect(() => stopVoice, []);
 
+  const openCamera = () => {
+    unlockAudio();
+    enterFullscreen();
+    if (!settings.camera) setSettings({ camera: true });
+    // Hold the timer while the camera starts; it carries on by itself.
+    if (state.running) w.pause();
+    cameraSession.current += 1;
+    setOnCamera(null);
+    setCamera(true);
+  };
+  const open = useRef(openCamera);
+  open.current = openCamera;
+  // Started from another screen: straight into camera mode.
+  useFocusEffect(
+    useCallback(() => {
+      if (activePlan && takeCameraStart()) open.current();
+    }, [activePlan]),
+  );
+
   useCastView(
     activePlan ? workoutView(activePlan, state, camera ? onCamera : null, summary?.log ?? null) : null,
     2,
@@ -192,7 +213,7 @@ export default function Train() {
           label="5-min no-ball footwork blast"
           icon="walk"
           variant="ghost"
-          onPress={() => startPlan(generateSession({ space: 'hallway', equipment: ['none'], minutes: 5 }))}
+          onPress={() => startWorkout(generateSession({ space: 'hallway', equipment: ['none'], minutes: 5 }))}
         />
       </Screen>
     );
@@ -341,6 +362,7 @@ export default function Train() {
           onPress={() => {
             setSummary(null);
             w.restart();
+            if (settings.camera) openCamera();
           }}
         />
         <Button
@@ -357,16 +379,6 @@ export default function Train() {
     );
   }
 
-  const openCamera = () => {
-    unlockAudio();
-    enterFullscreen();
-    // Hold the timer while the camera starts; it carries on by itself.
-    if (state.running) w.pause();
-    cameraSession.current += 1;
-    setOnCamera(null);
-    setCamera(true);
-  };
-
   if (camera) {
     return (
       <WorkoutCamera
@@ -374,6 +386,7 @@ export default function Train() {
         plan={activePlan}
         session={cameraSession.current}
         onLive={setOnCamera}
+        onNoCamera={() => setSettings({ camera: false })}
         onSummary={(blockIdx, key, result) => cameraSets.current.set(key, { blockIdx, summary: result })}
         onClose={() => setCamera(false)}
       />
@@ -473,9 +486,9 @@ export default function Train() {
       {/* Controls */}
       {state.phase === 'ready' && (
         <View className="gap-2">
-          <Button label="Start with camera" icon="videocam" onPress={openCamera} />
+          <Button label="Start" icon="videocam" onPress={openCamera} />
           <Text className="text-center text-xs leading-4 text-ink-soft">
-            Prop your phone 2–3 m away, facing you. {counted > 0 ? `The camera counts your reps in ${counted} of ${activePlan.blocks.length} drill${activePlan.blocks.length === 1 ? '' : 's'}. ` : ''}{activePlan.blocks.some((b) => followsBall(trackingFor(b.drillId).kind)) ? 'It also follows the ball and maps your touches. ' : ''}{counted < activePlan.blocks.length ? 'Add other reps yourself during the rests. ' : ''}Video never leaves this device.
+            Prop your phone 2–3 m away, facing you. {counted > 0 ? `The camera counts your reps in ${counted} of ${activePlan.blocks.length} drill${activePlan.blocks.length === 1 ? '' : 's'}. ` : ''}{activePlan.blocks.some((b) => followsBall(trackingFor(b.drillId).kind)) ? 'It also follows the ball and maps your touches. ' : ''}{counted < activePlan.blocks.length ? 'Add other reps yourself during the rests. ' : ''}Video is never uploaded or saved.
           </Text>
         </View>
       )}
@@ -483,12 +496,15 @@ export default function Train() {
         <Button
           className="flex-1"
           label={state.running ? 'Pause' : state.phase === 'ready' ? 'Start without camera' : 'Resume'}
-          variant={state.phase === 'ready' ? 'secondary' : 'primary'}
+          variant={state.phase === 'ready' ? 'ghost' : 'primary'}
           icon={state.running ? 'pause' : 'play'}
           onPress={() => {
             unlockAudio();
             if (state.running) w.pause();
-            else w.start();
+            else {
+              if (state.phase === 'ready' && settings.camera) setSettings({ camera: false });
+              w.start();
+            }
           }}
         />
         {state.phase !== 'ready' && <Button label="Camera" icon="videocam" variant="secondary" onPress={openCamera} />}

@@ -208,9 +208,9 @@ export default function Progress() {
                           setOutcome(null);
                           setAttempt(c);
                         }}
-                        className="h-11 w-11 items-center justify-center rounded-xl bg-ink-line active:opacity-80"
+                        className="h-11 w-11 items-center justify-center rounded-xl bg-pitch active:opacity-80"
                       >
-                        <Ionicons name="videocam" size={18} color={COLORS.white} />
+                        <Ionicons name="videocam" size={18} color={COLORS.ink} />
                       </Pressable>
                     )}
                     </View>

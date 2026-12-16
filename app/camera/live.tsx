@@ -1,11 +1,12 @@
 import { Redirect, Stack } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Platform, View } from 'react-native';
 
 import { LiveCamera } from '@/components/camera/LiveCamera';
 import type { LiveCameraMessage, LiveCameraProps } from '@/components/camera/types';
+import { readSignal, type CameraLink } from '@/lib/cast/camera';
 
-type Target = Pick<LiveCameraProps, 'kind' | 'setKey' | 'active'>;
+type Target = Pick<LiveCameraProps, 'kind' | 'setKey' | 'active'> & { tv: boolean };
 type Body<T> = T extends unknown ? Omit<T, 'type'> : never;
 
 function post(msg: Body<LiveCameraMessage>) {
@@ -15,7 +16,7 @@ function post(msg: Body<LiveCameraMessage>) {
 /** Only the camera picture, for the Android app's WebView (see components/camera/LiveCamera.tsx). */
 export default function EmbeddedCamera() {
   const [embedded, setEmbedded] = useState<boolean | null>(null);
-  const [target, setTarget] = useState<Target>({ kind: 'movement', setKey: '', active: false });
+  const [target, setTarget] = useState<Target>({ kind: 'movement', setKey: '', active: false, tv: false });
 
   useEffect(() => {
     const yes = Platform.OS === 'web' && new URLSearchParams(window.location.search).get('embed') === '1';
@@ -25,6 +26,27 @@ export default function EmbeddedCamera() {
     post({ event: 'mounted' });
   }, []);
 
+  // The app around this page talks to the TV; see LiveCamera.tsx.
+  const tv = useMemo<CameraLink | null>(
+    () =>
+      target.tv
+        ? {
+            send: (signal) => post({ event: 'signal', signal }),
+            listen(onSignal) {
+              const page = window as unknown as { __pitchTv?: (s: unknown) => void };
+              page.__pitchTv = (raw) => {
+                const s = readSignal(raw);
+                if (s) onSignal(s);
+              };
+              return () => {
+                page.__pitchTv = undefined;
+              };
+            },
+          }
+        : null,
+    [target.tv],
+  );
+
   if (embedded === false) return <Redirect href="/train" />;
   return (
     <View className="flex-1 bg-black">
@@ -32,6 +54,7 @@ export default function EmbeddedCamera() {
       {embedded && (
         <LiveCamera
           {...target}
+          tv={tv}
           onStatus={(status, message) => post({ event: 'status', status, message })}
           onReps={(count) => post({ event: 'reps', count })}
           onSeen={(seen) => post({ event: 'seen', seen })}

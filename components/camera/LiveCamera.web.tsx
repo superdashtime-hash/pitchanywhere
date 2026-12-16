@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 
+import { useShareCamera } from '@/hooks/useShareCamera';
 import { BallFinder } from '@/lib/ball/finder';
 import { tapToPicture } from '@/lib/ball/tracker';
 import { canSee, createAnalyzer, type Analyzer } from '@/lib/pose/analyzers';
@@ -20,6 +21,8 @@ export function LiveCamera(props: LiveCameraProps) {
   const [videoAspect, setVideoAspect] = useState(4 / 3);
   const [box, setBox] = useState({ w: 1, h: 1 });
   const finderRef = useRef<BallFinder | null>(null);
+  const [open, setOpen] = useState<MediaStream | null>(null);
+  const share = useShareCamera(open, props.tv);
 
   useEffect(() => {
     let cancelled = false;
@@ -56,6 +59,7 @@ export function LiveCamera(props: LiveCameraProps) {
         const trail: { t: number; x: number; y: number; r: number }[] = [];
         const bursts: { t: number; x: number; y: number; area: string }[] = [];
         latest.current.onStatus('ready');
+        setOpen(s);
 
         const loop = () => {
           if (cancelled) return;
@@ -127,6 +131,7 @@ export function LiveCamera(props: LiveCameraProps) {
               if (finder) drawBall(ctx, canvas.height, trail, bursts, vt, fix !== null);
             }
           }
+          share.current?.paint({ pose: pose?.image, good, ball: finder ? { trail, bursts, t: vt, seen: fix !== null } : undefined });
         };
         raf = requestAnimationFrame(loop);
       } catch (e) {

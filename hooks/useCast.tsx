@@ -1,8 +1,10 @@
 import { useFocusEffect } from 'expo-router';
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 
+import { useAppState } from '@/hooks/useAppState';
 import { useAuth } from '@/hooks/useAuth';
-import { clearCode, sendToCode } from '@/lib/cast/cloud';
+import type { CameraLink } from '@/lib/cast/camera';
+import { cameraByCode, clearCode, sendToCode } from '@/lib/cast/cloud';
 import { castToScreen, openWindow, type ScreenLink } from '@/lib/cast/screens';
 import { CastSender, IDLE, type CastMessage, type CastView } from '@/lib/cast/view';
 import { authErrorMessage } from '@/lib/firebase';
@@ -12,6 +14,8 @@ export type CastTarget = { via: 'screen' } | { via: 'window' } | { via: 'code'; 
 
 interface CastApi {
   target: CastTarget | null;
+  /** For sending the camera picture. Null when there is no TV or the player keeps the picture to themselves. */
+  camera: CameraLink | null;
   /** Why sending stopped working, in plain words. */
   error: string | null;
   /** The TV code used last time. */
@@ -28,7 +32,9 @@ const ShowCtx = createContext<(id: string, priority: number, view: CastView | nu
 
 export function CastProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth();
+  const { settings } = useAppState();
   const [target, setTarget] = useState<CastTarget | null>(null);
+  const [cameraLink, setCameraLink] = useState<CameraLink | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [lastCode, setLastCode] = useState('');
   const views = useRef(new Map<string, { priority: number; view: CastView }>());
@@ -52,12 +58,13 @@ export function CastProvider({ children }: { children: ReactNode }) {
     setTarget(null);
   }, []);
 
-  const begin = useCallback((to: CastTarget, send: (m: CastMessage) => void, end: () => void, gapMs: number) => {
+  const begin = useCallback((to: CastTarget, send: (m: CastMessage) => void, camera: CameraLink, end: () => void, gapMs: number) => {
     link.current?.stop();
     const sender = new CastSender(send, gapMs);
     link.current = { sender, stop: end };
     setError(null);
     setTarget(to);
+    setCameraLink(camera);
     sender.show(current(), Date.now());
   }, []);
 
@@ -72,7 +79,7 @@ export function CastProvider({ children }: { children: ReactNode }) {
     setTarget(null);
   }, []);
 
-  const withScreen = useCallback((via: 'screen' | 'window', l: ScreenLink) => begin({ via }, l.send, l.stop, 100), [begin]);
+  const withScreen = useCallback((via: 'screen' | 'window', l: ScreenLink) => begin({ via }, l.send, l.camera, l.stop, 100), [begin]);
 
   const toScreen = useCallback(async () => {
     const l = await castToScreen(ended);
@@ -120,6 +127,7 @@ export function CastProvider({ children }: { children: ReactNode }) {
       begin(
         { via: 'code', code },
         send,
+        cameraByCode(code, 'phone'),
         () => {
           live = false;
           waiting = null;
@@ -138,7 +146,8 @@ export function CastProvider({ children }: { children: ReactNode }) {
     if (!user && target?.via === 'code') stop();
   }, [user, target, stop]);
 
-  const api = useMemo<CastApi>(() => ({ target, error, lastCode, toScreen, toWindow, toCode, stop }), [target, error, lastCode, toScreen, toWindow, toCode, stop]);
+  const camera = target && settings.tvCamera ? cameraLink : null;
+  const api = useMemo<CastApi>(() => ({ target, camera, error, lastCode, toScreen, toWindow, toCode, stop }), [target, camera, error, lastCode, toScreen, toWindow, toCode, stop]);
   return (
     <ShowCtx.Provider value={show}>
       <Ctx.Provider value={api}>{children}</Ctx.Provider>

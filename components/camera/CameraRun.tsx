@@ -3,7 +3,7 @@ import { Text, useWindowDimensions, View } from 'react-native';
 
 import { Button, formatSeconds } from '@/components/ui';
 import { COLORS } from '@/constants/options';
-import { useCastView } from '@/hooks/useCast';
+import { useCast, useCastView } from '@/hooks/useCast';
 import { ballStats } from '@/lib/cast/ball';
 import { cue as beep } from '@/lib/feedback';
 import type { AnalyzerSummary, FrameResult } from '@/lib/pose/analyzers';
@@ -49,6 +49,7 @@ export function CameraRun({ steps, onDone, onClose }: { steps: RunStep[]; onDone
   const [paused, setPaused] = useState(false);
   const [live, setLive] = useState<{ key: string; frame: FrameResult } | null>(null);
   const { height } = useWindowDimensions();
+  const { camera: tv } = useCast();
 
   // The clock runs outside React so finishing a step happens exactly once.
   const clock = useRef({ elapsed: 0, last: 0 });
@@ -186,6 +187,7 @@ export function CameraRun({ steps, onDone, onClose }: { steps: RunStep[]; onDone
           onSeen={setSeen}
           onBall={setBall}
           onFrame={onFrame}
+          tv={tv}
         />
         {status === 'loading' ? (
           <CameraLoading />

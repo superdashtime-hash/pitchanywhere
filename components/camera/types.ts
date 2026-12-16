@@ -1,4 +1,5 @@
 import type { CameraExercise } from '@/data/cameraExercises';
+import type { CameraLink, CameraSignal } from '@/lib/cast/camera';
 import type { AnalyzerSummary, FrameResult } from '@/lib/pose/analyzers';
 import type { TrackKind } from '@/lib/pose/workout';
 
@@ -23,6 +24,8 @@ export interface LiveCameraProps {
   onFrame: (frame: FrameResult, summary: AnalyzerSummary, setKey: string) => void;
   /** Sent when it changes, for drills that follow the ball. */
   onBall?: (ball: BallStatus) => void;
+  /** Also shows the picture on this TV. */
+  tv?: CameraLink | null;
 }
 
 /** off = this exercise doesn't follow a ball. */
@@ -34,6 +37,7 @@ export type LiveCameraMessage = { type: 'pitchanywhere-live' } & (
   | { event: 'reps'; count: number }
   | { event: 'seen'; seen: boolean }
   | { event: 'ball'; ball: BallStatus }
+  | { event: 'signal'; signal: CameraSignal }
   | { event: 'frame'; frame: FrameResult; summary: AnalyzerSummary; setKey: string }
 );
 

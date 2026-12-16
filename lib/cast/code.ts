@@ -1,6 +1,7 @@
 /** Codes that link a phone to a TV. No letters or digits that look alike, and the last one checks the rest. */
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-export const CODE_LENGTH = 6;
+/** Long enough that nobody finds a TV by guessing: a camera may be on it. */
+export const CODE_LENGTH = 8;
 
 function check(body: string): string {
   let sum = 0;
@@ -24,4 +25,4 @@ export function isCode(code: string): boolean {
   return code.length === CODE_LENGTH && [...code].every((c) => ALPHABET.includes(c)) && check(code.slice(0, -1)) === code[CODE_LENGTH - 1];
 }
 
-export const prettyCode = (code: string) => `${code.slice(0, 3)} ${code.slice(3)}`;
+export const prettyCode = (code: string) => `${code.slice(0, 4)} ${code.slice(4)}`;

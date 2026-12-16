@@ -4,7 +4,9 @@ import { Pressable, Text, useWindowDimensions, View } from 'react-native';
 import { Ionicons } from '@/components/Icon';
 import { Button } from '@/components/ui';
 import { COLORS } from '@/constants/options';
+import { useCast, useCastView } from '@/hooks/useCast';
 import { useFullscreen } from '@/hooks/useFullscreen';
+import { useShareCamera } from '@/hooks/useShareCamera';
 import { cue as feedbackCue } from '@/lib/feedback';
 import { canFullscreen, enterFullscreen, exitFullscreen } from '@/lib/fullscreen';
 import { createAnalyzer, type FrameResult } from '@/lib/pose/analyzers';
@@ -33,6 +35,29 @@ export function PoseCoach({ exercise, onFinish, onCancel }: PoseCoachProps) {
   const { width, height } = useWindowDimensions();
   const stopRef = useRef<() => void>(() => {});
   const finishedRef = useRef(false);
+  const { camera: tv } = useCast();
+  const [open, setOpen] = useState<MediaStream | null>(null);
+  const share = useShareCamera(open, tv);
+  /** Milliseconds left of the countdown or the set, for the TV's clock. */
+  const left = useRef(COUNTDOWN_MS);
+
+  const toFix = frame?.cue?.kind === 'fix';
+  useCastView(
+    phase === 'countdown' || phase === 'live'
+      ? {
+          kind: 'live',
+          title: exercise.name,
+          eyebrow: 'Camera form check',
+          phase: phase === 'live' ? 'GO' : 'STAND TALL',
+          tone: phase === 'live' ? 'go' : 'wait',
+          clock: { ms: Math.max(0, left.current), running: true, total: phase === 'live' ? exercise.seconds * 1000 : COUNTDOWN_MS },
+          big: phase === 'live' ? { value: String(frame?.reps ?? 0), label: exercise.repLabel } : undefined,
+          stats: Object.entries(frame?.stats ?? {}).map(([label, value]) => ({ label, value })),
+          cue: { text: phase === 'live' ? (frame?.cue?.text ?? 'Keep going, you’re doing great') : 'Get your whole body in the picture', fix: toFix },
+        }
+      : null,
+    3,
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -61,6 +86,7 @@ export function PoseCoach({ exercise, onFinish, onCancel }: PoseCoachProps) {
         let lastUi = 0;
         let lastVideoTime = -1;
         setPhase('countdown');
+        setOpen(s);
 
         const finish = () => {
           if (finishedRef.current) return;
@@ -107,16 +133,19 @@ export function PoseCoach({ exercise, onFinish, onCancel }: PoseCoachProps) {
               const ctx = canvas.getContext('2d');
               if (ctx) drawSkeleton(ctx, image, canvas.width, canvas.height, result ? result.good : !!image);
             }
+            share.current?.paint({ pose: image, good: result ? result.good : !!image });
           }
           // Throttle React updates to ~10 fps.
           if (now - lastUi > 100) {
             lastUi = now;
-            if (el < COUNTDOWN_MS) setCountdown(Math.ceil((COUNTDOWN_MS - el) / 1000));
-            else {
-              const left = exercise.seconds - (now - liveStart) / 1000;
-              setRemaining(Math.max(0, Math.ceil(left)));
+            if (el < COUNTDOWN_MS) {
+              left.current = COUNTDOWN_MS - el;
+              setCountdown(Math.ceil(left.current / 1000));
+            } else {
+              left.current = exercise.seconds * 1000 - (now - liveStart);
+              setRemaining(Math.max(0, Math.ceil(left.current / 1000)));
               if (result) setFrame(result);
-              if (left <= 0) return finish();
+              if (left.current <= 0) return finish();
             }
           }
           raf = requestAnimationFrame(loop);

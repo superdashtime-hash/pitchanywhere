@@ -13,6 +13,7 @@ import { COLORS, PROGRAM_LENGTHS, programLength, skillMeta } from '@/constants/o
 import { CAMERA_EXERCISES, CAMERA_MAP } from '@/data/cameraExercises';
 import { DRILL_MAP } from '@/data/drills';
 import { useAppState } from '@/hooks/useAppState';
+import { useStartWorkout } from '@/hooks/useStartWorkout';
 import { useAuth } from '@/hooks/useAuth';
 import { checkStyle, testStatus, testsFor } from '@/lib/improvement';
 import { planSeconds } from '@/lib/sessionGenerator';
@@ -22,7 +23,8 @@ import type { Regimen, RegimenDay, SessionPlan } from '@/lib/types';
 const CHALLENGE_LABEL = { easy: 'Ease in', balanced: 'Balanced', hard: 'Push' } as const;
 
 export default function Coach() {
-  const { trainer, saveAssessment, changeProgramLength, saveTests, startPlan, progress, resetTrainer, ready } = useAppState();
+  const { trainer, saveAssessment, changeProgramLength, saveTests, progress, resetTrainer, ready } = useAppState();
+  const startWorkout = useStartWorkout();
   const [quiz, setQuiz] = useState<'none' | 'first' | 'retake'>('none');
   const [selected, setSelected] = useState<string | null>(null);
   const [testing, setTesting] = useState(false);
@@ -178,10 +180,7 @@ export default function Coach() {
           </Card>
         </FadeIn>
       ) : (
-        shown && <DayCard regimen={regimen} day={shown} isToday={shown.id === today?.id} onStart={(plan) => {
-          startPlan(plan);
-          router.navigate('/train');
-        }} />
+        shown && <DayCard regimen={regimen} day={shown} isToday={shown.id === today?.id} onStart={startWorkout} />
       )}
 
       <ImprovementCard regimen={regimen} results={profile.tests} formChecks={progress.formChecks} onTest={() => setTesting(true)} />

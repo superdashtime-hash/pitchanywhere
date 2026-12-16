@@ -4,6 +4,7 @@ import { Text, useWindowDimensions, View } from 'react-native';
 import { Button, formatSeconds } from '@/components/ui';
 import { COLORS } from '@/constants/options';
 import { DRILL_MAP } from '@/data/drills';
+import { useCast } from '@/hooks/useCast';
 import type { useWorkout } from '@/hooks/useWorkout';
 import type { AnalyzerSummary, FrameResult } from '@/lib/pose/analyzers';
 import { followsBall, trackingFor } from '@/lib/pose/workout';
@@ -21,6 +22,7 @@ export function WorkoutCamera({
   session,
   onSummary,
   onLive,
+  onNoCamera,
   onClose,
 }: {
   w: ReturnType<typeof useWorkout>;
@@ -30,6 +32,8 @@ export function WorkoutCamera({
   onSummary: (blockIdx: number, setKey: string, summary: AnalyzerSummary) => void;
   /** The latest reading with its set ("block-set"), for the TV. */
   onLive: (live: { key: string; frame: FrameResult }) => void;
+  /** The camera doesn't work here and the player carries on without it. */
+  onNoCamera: () => void;
   onClose: () => void;
 }) {
   const { state } = w;
@@ -40,6 +44,7 @@ export function WorkoutCamera({
   const [live, setLive] = useState<{ key: string; frame: FrameResult } | null>(null);
   const spoken = useRef({ id: '', at: 0 });
   const { height } = useWindowDimensions();
+  const { camera: tv } = useCast();
 
   const block = plan.blocks[state.blockIdx];
   const drill = DRILL_MAP[block.drillId];
@@ -61,6 +66,7 @@ export function WorkoutCamera({
           message={error}
           carryOn={() => {
             onClose();
+            onNoCamera();
             w.start();
           }}
           onBack={onClose}
@@ -101,6 +107,7 @@ export function WorkoutCamera({
           onSeen={setSeen}
           onBall={setBall}
           onFrame={onFrame}
+          tv={tv}
         />
 
         {status === 'loading' ? (

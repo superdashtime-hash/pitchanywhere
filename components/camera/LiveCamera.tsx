@@ -1,9 +1,8 @@
 import { useEffect, useRef } from 'react';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 
-import { WEB_APP_URL } from '@/lib/cast/url';
-
 import { COLORS } from '@/constants/options';
+import { WEB_APP_URL } from '@/lib/cast/url';
 
 import type { LiveCameraMessage, LiveCameraProps } from './types';
 import { useCameraPermission } from './useCameraPermission';
@@ -14,13 +13,15 @@ export function LiveCamera(props: LiveCameraProps) {
   const web = useRef<WebView<unknown>>(null);
   const latest = useRef(props);
   latest.current = props;
-  const { kind, setKey, active } = props;
+  const { kind, setKey, active, tv } = props;
 
   const send = () => {
     const p = latest.current;
-    web.current?.injectJavaScript(`window.__pitchCam && window.__pitchCam(${JSON.stringify({ kind: p.kind, setKey: p.setKey, active: p.active })}); true;`);
+    web.current?.injectJavaScript(`window.__pitchCam && window.__pitchCam(${JSON.stringify({ kind: p.kind, setKey: p.setKey, active: p.active, tv: Boolean(p.tv) })}); true;`);
   };
-  useEffect(send, [kind, setKey, active]);
+  useEffect(send, [kind, setKey, active, tv]);
+  // The picture is in the WebView but the link to the TV is out here, so pass its messages on.
+  useEffect(() => tv?.listen((signal) => web.current?.injectJavaScript(`window.__pitchTv && window.__pitchTv(${JSON.stringify(signal)}); true;`)), [tv]);
   useEffect(() => {
     if (permission === 'denied') latest.current.onStatus('error', 'Camera permission is off. Turn it on in Android Settings → Apps → PitchAnywhere → Permissions.');
   }, [permission]);
@@ -39,6 +40,7 @@ export function LiveCamera(props: LiveCameraProps) {
     else if (msg.event === 'reps') p.onReps(msg.count);
     else if (msg.event === 'seen') p.onSeen(msg.seen);
     else if (msg.event === 'ball') p.onBall?.(msg.ball);
+    else if (msg.event === 'signal') p.tv?.send(msg.signal);
     else if (msg.event === 'frame') p.onFrame(msg.frame, msg.summary, msg.setKey);
   };
 

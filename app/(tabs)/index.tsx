@@ -8,6 +8,7 @@ import { Button, Card, Chip, DifficultyBadge, Header, Pill, Screen, SectionTitle
 import { CHALLENGES, categoryMeta, COLORS, DURATIONS, EQUIPMENT, SKILLS, SPACES } from '@/constants/options';
 import { DRILL_MAP } from '@/data/drills';
 import { useAppState } from '@/hooks/useAppState';
+import { useStartWorkout } from '@/hooks/useStartWorkout';
 import { currentTier } from '@/lib/progress';
 import { canSwap, fittingDrills, generateSession, planSeconds, removeBlock, swapBlock } from '@/lib/sessionGenerator';
 import type { EquipmentId, SessionPlan, SkillId } from '@/lib/types';
@@ -15,7 +16,8 @@ import type { EquipmentId, SessionPlan, SkillId } from '@/lib/types';
 const ROLE_LABEL = { warmup: 'Warm-up', main: 'Main', finisher: 'Finisher' } as const;
 
 export default function QuickSetup() {
-  const { setup, setSetup, startPlan, progress, activePlan, settings, setSettings } = useAppState();
+  const { setup, setSetup, progress, activePlan, settings, setSettings } = useAppState();
+  const startWorkout = useStartWorkout();
   const [plan, setPlan] = useState<SessionPlan | null>(null);
   const tier = currentTier(progress).tier;
 
@@ -41,8 +43,7 @@ export default function QuickSetup() {
 
   const start = () => {
     if (!plan) return;
-    startPlan(plan);
-    router.navigate('/train');
+    startWorkout(plan);
   };
 
   return (
@@ -62,7 +63,7 @@ export default function QuickSetup() {
             </View>
             {[
               ['options', 'Pick your space, your makeshift kit and the skills you want to improve.'],
-              ['play-circle', 'Follow the timer. Each set shows one coaching cue to focus on, and the voice coach can read it out.'],
+              ['play-circle', 'Prop up your phone and train on camera: it counts your reps and touches and coaches your form. You can also follow just the timer.'],
               ['trending-up', 'Rate each session. The next one adapts, and your skill meters and streak grow.'],
             ].map(([icon, text], i) => (
               <View key={i} className="flex-row items-start gap-3">

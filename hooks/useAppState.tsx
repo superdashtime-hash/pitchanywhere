@@ -23,10 +23,14 @@ export interface Settings {
   sound: boolean;
   voice: boolean;
   seenIntro: boolean;
+  /** Workouts open in camera mode. Follows how the player last trained. */
+  camera: boolean;
+  /** Show the camera picture on the TV too, not just the numbers. */
+  tvCamera: boolean;
 }
 
 const DEFAULT_SETUP: SetupPrefs = { space: 'living', equipment: ['soft', 'markers'], minutes: 15, focus: [], challenge: 'balanced' };
-const DEFAULT_SETTINGS: Settings = { sound: true, voice: false, seenIntro: false };
+const DEFAULT_SETTINGS: Settings = { sound: true, voice: false, seenIntro: false, camera: true, tvCamera: true };
 
 export interface TrainerState {
   profile: TrainerProfile | null;

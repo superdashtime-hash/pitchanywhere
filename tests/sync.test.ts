@@ -18,7 +18,7 @@ const log = (id: string, t: number): SessionLog => ({
 const local = (over: Partial<SyncedData> = {}): SyncedData => ({
   progress: { ...EMPTY_PROGRESS, sessions: [log('a', 1), log('b', 3)], favorites: ['x'] },
   setup: { space: 'living', equipment: [], minutes: 15, focus: [], challenge: 'balanced' },
-  settings: { sound: true, voice: false, seenIntro: true },
+  settings: { sound: true, voice: false, seenIntro: true, camera: true, tvCamera: true },
   trainer: { profile: null, regimen: null },
   ...over,
 });
@@ -35,7 +35,7 @@ test('sessions and favourites are unions; cloud restores setup and coach', () =>
   const cloud: CloudSnapshot = {
     doc: {
       schema: 1, updatedAt: 9, setup: { space: 'park', equipment: ['ball'], minutes: 30, focus: [], challenge: 'hard' },
-      settings: { sound: false, voice: true, seenIntro: true }, trainer: { profile: { name: 'Kai', assessments: [a] }, regimen },
+      settings: { sound: false, voice: true, seenIntro: true, camera: true, tvCamera: true }, trainer: { profile: { name: 'Kai', assessments: [a] }, regimen },
       favorites: ['y'], completedChallenges: ['c1'],
     },
     sessions: [log('b', 3), log('c', 2)],

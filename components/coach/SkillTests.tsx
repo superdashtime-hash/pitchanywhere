@@ -178,9 +178,8 @@ export function TestRunner({
       <Card className="gap-4">
         {!running && (
           <Button
-            label={tracked ? 'Measure with camera' : 'Use the full-screen camera'}
+            label={tracked ? 'Measure with camera' : 'Do it on camera'}
             icon="videocam"
-            variant={tracked ? 'primary' : 'secondary'}
             onPress={() => {
               unlockAudio();
               enterFullscreen();
