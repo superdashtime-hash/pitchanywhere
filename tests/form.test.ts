@@ -1,5 +1,6 @@
 /// <reference types="node" />
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 import { BallTracker, metreInPicture } from '@/lib/ball/tracker';
@@ -160,6 +161,34 @@ test('untangle: legs mixed up for part of the recording are put back', () => {
   const fixed = untangle(mixed, ASPECT);
   const wrong = fixed.filter((f, i) => Math.abs(f.image![25].x - clean[i].image![25].x) > 1e-9).length;
   assert.ok(wrong <= 2, `${wrong} of ${clean.length} still mixed up`);
+});
+
+/** A real kick, where the model flips left and right for single pictures and puts both legs on the standing one as they pass. */
+const KICK = JSON.parse(readFileSync(new URL('./data/kick.json', import.meta.url), 'utf8')) as { aspect: number; flipped: number[]; merged: number[]; rows: ({ image: number[]; world: number[] } | null)[] };
+test('untangle: a real kick stays on one leg', () => {
+  const frames = (hold: number) =>
+    [...Array(hold).fill(0), ...KICK.rows.keys()].map((r: number, n): RawFrame => {
+      const row = KICK.rows[r];
+      if (!row) return { t: n * 33.3 };
+      const image: Landmark[] = Array.from({ length: 33 }, () => ({ x: 0.45, y: 0.6, z: 0, visibility: 1 }));
+      const world: Landmark[] = Array.from({ length: 33 }, () => ({ x: 0, y: 0, z: 0, visibility: 1 }));
+      image[11] = image[12] = { x: 0.45, y: 0.5, z: 0, visibility: 1 };
+      [25, 26, 27, 28].forEach((i, k) => {
+        image[i] = { x: row.image[k * 3] / 1000, y: row.image[k * 3 + 1] / 1000, z: 0, visibility: row.image[k * 3 + 2] / 100 };
+        world[i] = { x: row.world[k * 3] / 100, y: row.world[k * 3 + 1] / 100, z: row.world[k * 3 + 2] / 100, visibility: 1 };
+      });
+      return { t: n * 33.3, image, world };
+    });
+  for (const hold of [0, 20, 120]) {
+    const raw = frames(hold);
+    const fixed = untangle(raw, KICK.aspect);
+    const wrong = KICK.rows.flatMap((row, r) => {
+      if (!row || !r || KICK.merged.includes(r)) return [];
+      const swapped = fixed[hold + r].image![27].x !== raw[hold + r].image![27].x;
+      return swapped === KICK.flipped.includes(r) ? [] : [r];
+    });
+    assert.deepEqual(wrong, [], `after standing for ${hold} pictures`);
+  }
 });
 
 test('3D: wild misreads and hidden joints don’t show', () => {

@@ -316,6 +316,12 @@ function jump(b: Body, ctx: Context): Part {
   if (!all.length) return empty('I didn’t see a jump. Keep your feet and head in the picture the whole time.');
   const leg = legLength(c.lengths);
   const main = all.reduce((m, x) => (x.height > m.height ? x : m));
+  // A jump is spotted once it's clearly off the floor. The time counts from the last touch to the next.
+  const off = (f: number) => f > 0 && f < c.n - 1 && BOTH.every((s) => b.footHeight(f, s) > 0.005);
+  let airStart = main.from;
+  let airEnd = main.to;
+  while (off(airStart - 1)) airStart--;
+  while (off(airEnd)) airEnd++;
   const landings = all.map((x) => {
     const fs = b.range(x.to, x.to + b.frames(600));
     const low = best(fs, (f) => b.kneeBend(f, 'left') + b.kneeBend(f, 'right'));
@@ -362,7 +368,7 @@ function jump(b: Body, ctx: Context): Part {
     findings,
     facts: [
       { label: 'Highest jump', value: lengthText(main.height, p) },
-      { label: 'Time in the air', value: `${(b.ms(main.to - main.from) / 1000).toFixed(2)} s` },
+      { label: 'Time in the air', value: `${(b.ms(airEnd - airStart) / 1000).toFixed(2)} s` },
       { label: 'Landing load', value: `about ${force.toFixed(1)}× your weight` },
       { label: 'On your legs', value: `about ${weightText(force * p.weightKg, p)}` },
     ],

@@ -60,53 +60,90 @@ const GROUPS = [
   [L.lElbow, L.rElbow, L.lWrist, L.rWrist],
 ];
 /** Changing your mind about which leg is which costs this many metres of sudden movement. */
-const SWITCH_COST = 0.2;
+const SWITCH_COST = 0.05;
+/** What it costs to disagree with the model for one picture, in the same metres. It's wrong now and then, but rarely for long. */
+const DOUBT = 0.05;
+/** How much a limb keeps going the way it was going. Two legs swinging past each other don't bounce. */
+const MOMENTUM = 0.8;
 
-/** Finds where the model mixed up left and right: whichever labelling makes every limb travel least over the whole recording. */
+/**
+ * Finds where the model mixed up left and right. Of all ways to label the whole recording it takes the one where limbs
+ * move most smoothly: they travel little, keep their momentum, and mostly carry the side the model gave them.
+ */
 export function untangle(frames: RawFrame[], aspect: number): RawFrame[] {
-  const idx = frames.flatMap((f, i) => (f.image && f.world ? [i] : []));
+  const seen = frames.filter((f) => f.image && f.world);
   const out = frames.map((f) => ({ ...f, image: f.image && [...f.image], world: f.world && [...f.world] }));
-  if (idx.length < 3) return out;
+  if (seen.length < 3) return out;
+  const result = out.filter((f) => f.image && f.world);
   for (const group of GROUPS) {
     const key = group.slice(0, 4);
-    const travel = (a: RawFrame, b: RawFrame, crossed: boolean) => {
-      let sum = 0;
-      for (const i of key) {
-        const k = crossed ? MIRROR(i) : i;
-        const torso = Math.max(0.05, Math.hypot((b.image![L.lShoulder].x - b.image![L.lHip].x) * aspect, b.image![L.lShoulder].y - b.image![L.lHip].y));
-        const sure = Math.min(a.image![i].visibility ?? 1, b.image![k].visibility ?? 1);
-        sum += (sure * 0.5 * Math.hypot((a.image![i].x - b.image![k].x) * aspect, a.image![i].y - b.image![k].y)) / torso;
-        sum += sure * Math.hypot(a.world![i].x - b.world![k].x, a.world![i].y - b.world![k].y, (a.world![i].z - b.world![k].z) * 0.5);
-      }
-      return sum / key.length;
+    // Where each joint is, for both labellings, in metres: twice in the picture's plane and once in depth.
+    const spots = seen.map((f) => {
+      const torso = Math.max(0.05, Math.hypot((f.image![L.lShoulder].x - f.image![L.lHip].x) * aspect, f.image![L.lShoulder].y - f.image![L.lHip].y));
+      return [0, 1].map((s) =>
+        key.map((i) => {
+          const k = s ? MIRROR(i) : i;
+          const p = f.image![k];
+          const w = f.world![k];
+          return { at: [(p.x * aspect * 0.5) / torso, (p.y * 0.5) / torso, w.x, w.y, w.z * 0.5], sure: p.visibility ?? 1 };
+        }),
+      );
+    });
+    const gap = (d: number[]) => Math.hypot(d[0], d[1]) + Math.hypot(d[2], d[3], d[4]);
+    const travel = (n: number, s0: number, s1: number) =>
+      key.reduce((sum, _, j) => {
+        const a = spots[n - 1][s0][j];
+        const b = spots[n][s1][j];
+        return sum + Math.min(a.sure, b.sure) * gap(b.at.map((v, x) => v - a.at[x]));
+      }, 0) / key.length;
+    const jerk = (n: number, s0: number, s1: number, s2: number) => {
+      const pace = (MOMENTUM * (seen[n].t - seen[n - 1].t)) / Math.max(1, seen[n - 1].t - seen[n - 2].t);
+      if (pace > 4) return travel(n, s1, s2);
+      return (
+        key.reduce((sum, _, j) => {
+          const z = spots[n - 2][s0][j];
+          const a = spots[n - 1][s1][j];
+          const b = spots[n][s2][j];
+          return sum + Math.min(z.sure, a.sure, b.sure) * gap(b.at.map((v, x) => v - a.at[x] - pace * (a.at[x] - z.at[x])));
+        }, 0) / key.length
+      );
     };
-    // state 0 = labels as given, 1 = swapped. Being swapped costs a little, so the model's own labels win ties.
-    let cost = [0, 0.2];
-    const from: [number, number][] = [];
-    for (let n = 1; n < idx.length; n++) {
-      const a = frames[idx[n - 1]];
-      const b = frames[idx[n]];
-      const same = travel(a, b, false);
-      const crossed = travel(a, b, true);
-      const next = [0, 1].map((s) => {
-        const stay = cost[s] + same;
-        const change = cost[1 - s] + crossed + SWITCH_COST;
-        return { c: Math.min(stay, change) + s * 0.004, f: stay <= change ? s : 1 - s };
+    // Standing still says the same thing over and over, and limbs in the same place say nothing: neither counts for much.
+    const doubt = seen.map((_, n) => {
+      if (!n) return 0;
+      const apart = key.reduce((sum, _k, j) => sum + gap(spots[n][0][j].at.map((v, x) => v - spots[n][1][j].at[x])) / 2, 0) / key.length;
+      const moved = Math.min(travel(n, 0, 0), travel(n, 0, 1));
+      const sure = key.reduce((sum, _k, j) => sum + spots[n][0][j].sure, 0) / key.length;
+      return DOUBT * sure * Math.min(1, apart / 0.25) * Math.min(1, moved / 0.06);
+    });
+    // A state is the labelling of this picture and the one before: 0 = as given, 1 = swapped.
+    let cost = [0, 1, 2, 3].map((st) => {
+      const [p, s] = [st >> 1, st & 1];
+      return travel(1, p, s) + (p === s ? 0 : SWITCH_COST) + s * doubt[1] + p * 0.001;
+    });
+    const from: number[][] = [];
+    for (let n = 2; n < seen.length; n++) {
+      const back: number[] = [];
+      cost = [0, 1, 2, 3].map((st) => {
+        const [p, s] = [st >> 1, st & 1];
+        const step = travel(n, p, s) * 0.5 + (p === s ? 0 : SWITCH_COST) + s * doubt[n];
+        const ways = [0, 1].map((pp) => cost[pp * 2 + p] + step + jerk(n, pp, p, s) * 0.5);
+        back.push(ways[0] <= ways[1] ? 0 : 1);
+        return Math.min(...ways);
       });
-      from.push([next[0].f, next[1].f]);
-      cost = [next[0].c, next[1].c];
+      from.push(back);
     }
-    let s = cost[0] <= cost[1] ? 0 : 1;
-    for (let n = idx.length - 1; n >= 0; n--) {
-      if (s === 1) {
-        const f = frames[idx[n]];
+    let st = cost.indexOf(Math.min(...cost));
+    for (let n = seen.length - 1; n >= 0; n--) {
+      if (n === 0 ? st >> 1 : st & 1) {
+        const f = seen[n];
         for (const i of group) {
-          out[idx[n]].image![i] = f.image![MIRROR(i)];
-          out[idx[n]].world![i] = f.world![MIRROR(i)];
+          result[n].image![i] = f.image![MIRROR(i)];
+          result[n].world![i] = f.world![MIRROR(i)];
         }
-        if (group === GROUPS[2]) for (let i = 17; i <= 22; i++) out[idx[n]].image![i] = f.image![MIRROR(i)];
+        if (group === GROUPS[2]) for (let i = 17; i <= 22; i++) result[n].image![i] = f.image![MIRROR(i)];
       }
-      if (n > 0) s = from[n - 1][s];
+      if (n >= 2) st = from[n - 2][st] * 2 + (st >> 1);
     }
   }
   return out;
