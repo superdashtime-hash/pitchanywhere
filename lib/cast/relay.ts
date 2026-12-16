@@ -1,6 +1,8 @@
+import type { VideoPart } from '@/lib/cast/video';
+
 /**
- * Camera pictures for a TV the phone can't reach directly (Edge on Xbox, guest networks): a few small stills at a time,
- * through the database. They are encrypted on the phone with a key that only it and this TV can work out (ECDH, then
+ * Camera pictures for a TV the phone can't reach directly (Edge on Xbox, guest networks): video frame by frame, or a few
+ * small stills at a time, through a database. They are encrypted on the phone with a key that only it and this TV can work out (ECDH, then
  * AES-GCM); the private halves never leave the two devices and are gone when the page closes.
  */
 type Bytes = Uint8Array<ArrayBuffer>;
@@ -47,15 +49,15 @@ export async function relayKeys(): Promise<RelayKeys> {
 
 const IV = 12;
 
-export async function seal(key: CryptoKey, frames: RelayFrame[]): Promise<string> {
-  const head = new TextEncoder().encode(JSON.stringify(frames.map((f) => [f.at, f.jpeg.length, f.paint])));
-  const plain = new Uint8Array(4 + head.length + frames.reduce((n, f) => n + f.jpeg.length, 0));
+async function lock(key: CryptoKey, about: unknown, bodies: Bytes[]): Promise<string> {
+  const head = new TextEncoder().encode(JSON.stringify(about));
+  const plain = new Uint8Array(4 + head.length + bodies.reduce((n, b) => n + b.length, 0));
   new DataView(plain.buffer).setUint32(0, head.length);
   plain.set(head, 4);
   let at = 4 + head.length;
-  for (const f of frames) {
-    plain.set(f.jpeg, at);
-    at += f.jpeg.length;
+  for (const b of bodies) {
+    plain.set(b, at);
+    at += b.length;
   }
   const iv = crypto.getRandomValues(new Uint8Array(IV));
   const secret = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, plain));
@@ -65,20 +67,41 @@ export async function seal(key: CryptoKey, frames: RelayFrame[]): Promise<string
   return toBase64(out);
 }
 
-/** Null for anything that wasn't sealed with this key. */
-export async function unseal(key: CryptoKey, data: string): Promise<RelayFrame[] | null> {
+/** Null for anything that wasn't locked with this key. */
+async function unlock(key: CryptoKey, data: string): Promise<{ about: unknown; body: Bytes } | null> {
   try {
     const all = fromBase64(data);
     const plain = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: all.slice(0, IV) }, key, all.slice(IV)));
     const size = new DataView(plain.buffer).getUint32(0);
-    const head = JSON.parse(new TextDecoder().decode(plain.slice(4, 4 + size))) as [number, number, string][];
-    let from = 4 + size;
-    return head.map(([at, length, paint]) => {
-      const jpeg = plain.slice(from, from + length);
-      from += length;
-      return { at, jpeg, paint };
-    });
+    return { about: JSON.parse(new TextDecoder().decode(plain.slice(4, 4 + size))), body: plain.slice(4 + size) };
   } catch {
     return null;
   }
+}
+
+export const seal = (key: CryptoKey, frames: RelayFrame[]): Promise<string> =>
+  lock(
+    key,
+    frames.map((f) => [f.at, f.jpeg.length, f.paint]),
+    frames.map((f) => f.jpeg),
+  );
+
+export async function unseal(key: CryptoKey, data: string): Promise<RelayFrame[] | null> {
+  const open = await unlock(key, data);
+  if (!open) return null;
+  let from = 0;
+  return (open.about as [number, number, string][]).map(([at, length, paint]) => {
+    const jpeg = open.body.slice(from, from + length);
+    from += length;
+    return { at, jpeg, paint };
+  });
+}
+
+export const sealPart = (key: CryptoKey, p: VideoPart): Promise<string> => lock(key, [p.n, p.key ? 1 : 0, p.at, p.paint], [p.bytes]);
+
+export async function unsealPart(key: CryptoKey, data: string): Promise<VideoPart | null> {
+  const open = await unlock(key, data);
+  if (!open) return null;
+  const [n, whole, at, paint] = open.about as [number, number, number, string | null];
+  return { n, key: whole === 1, at, paint, bytes: open.body };
 }

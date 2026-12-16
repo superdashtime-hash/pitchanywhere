@@ -21,7 +21,7 @@ export function LiveCamera(props: LiveCameraProps) {
 
   const send = () => {
     const p = latest.current;
-    web.current?.injectJavaScript(`window.__pitchCam && window.__pitchCam(${JSON.stringify({ kind: p.kind, setKey: p.setKey, active: p.active, tv: Boolean(p.tv), relay: Boolean(p.tv?.relay), camera: options.current })}); true;`);
+    web.current?.injectJavaScript(`window.__pitchCam && window.__pitchCam(${JSON.stringify({ kind: p.kind, setKey: p.setKey, active: p.active, tv: Boolean(p.tv), relay: Boolean(p.tv?.relay), video: Boolean(p.tv?.video), camera: options.current })}); true;`);
   };
   useEffect(send, [kind, setKey, active, tv, camera]);
   // The picture is in the WebView but the link to the TV is out here, so pass its messages on.
@@ -44,7 +44,7 @@ export function LiveCamera(props: LiveCameraProps) {
     else if (msg.event === 'reps') p.onReps(msg.count);
     else if (msg.event === 'seen') p.onSeen(msg.seen);
     else if (msg.event === 'ball') p.onBall?.(msg.ball);
-    else if (msg.event === 'signal') void p.tv?.send(msg.signal);
+    else if (msg.event === 'signal') void Promise.resolve(p.tv?.send(msg.signal)).catch(() => {});
     else if (msg.event === 'frame') p.onFrame(msg.frame, msg.summary, msg.setKey);
   };
 

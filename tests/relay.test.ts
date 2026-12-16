@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { packPaint, readSignal, shareCamera, watchCamera, type CameraLink, type CameraSignal } from '@/lib/cast/camera';
-import { relayKeys, seal, toBase64, unseal } from '@/lib/cast/relay';
+import { relayKeys, seal, sealPart, toBase64, unseal, unsealPart } from '@/lib/cast/relay';
+import { nextBits, playVideo, videoSize, type VideoPart } from '@/lib/cast/video';
 
 test('only the TV the pictures are for can open them', async () => {
   const [phone, tv, other] = await Promise.all([relayKeys(), relayKeys(), relayKeys()]);
@@ -53,7 +54,7 @@ async function run(relay: boolean) {
   const stills: (string | null)[] = [];
   const troubles: (string | null)[] = [];
   let paints = 0;
-  const end = watchCamera(link('tv'), { stream() {}, still: (s) => stills.push(s), paint: () => paints++, trouble: (t) => troubles.push(t) });
+  const end = watchCamera(link('tv'), { stream() {}, still: (s) => stills.push(s), frame() {}, paint: () => paints++, trouble: (t) => troubles.push(t) });
   const share = shareCamera({ getVideoTracks: () => [] } as unknown as MediaStream, link('phone'));
   share.paint({ good: true });
   await new Promise((r) => setTimeout(r, 6500));
@@ -81,4 +82,62 @@ test('nothing goes through the database unless the player allows it', async () =
   assert.equal(r.relayed, false);
   assert.equal(r.shown, 0);
   assert.ok(r.troubles.includes('hidden'));
+});
+
+test('a video frame survives the trip, and only for its TV', async () => {
+  const [phone, tv, other] = await Promise.all([relayKeys(), relayKeys(), relayKeys()]);
+  const part: VideoPart = { n: 7, key: true, at: 1234, paint: packPaint({ good: true }), bytes: crypto.getRandomValues(new Uint8Array(3000)) };
+  const data = await sealPart(await phone.shared(tv.mine), part);
+  assert.deepEqual(await unsealPart(await tv.shared(phone.mine), data), part);
+  assert.equal(await unsealPart(await other.shared(phone.mine), data), null);
+});
+
+test('video keeps its shape and follows the connection', () => {
+  assert.deepEqual(videoSize(480, 640), { w: 480, h: 640 });
+  assert.deepEqual(videoSize(1280, 720), { w: 640, h: 368 });
+  assert.ok(nextBits(600_000, 30, 20) < 600_000);
+  assert.ok(nextBits(600_000, 60, 0) > 600_000);
+  assert.equal(nextBits(150_000, 1, 50), 150_000);
+});
+
+test('after a missing frame the TV waits for one that stands by itself', async () => {
+  const g = globalThis as unknown as Record<string, unknown>;
+  const before = { VideoDecoder: g.VideoDecoder, EncodedVideoChunk: g.EncodedVideoChunk };
+  g.EncodedVideoChunk = class {
+    timestamp: number;
+    constructor(o: { timestamp: number }) {
+      this.timestamp = o.timestamp;
+    }
+  };
+  g.VideoDecoder = class {
+    state = 'unconfigured';
+    o: { output(f: unknown): void };
+    constructor(o: { output(f: unknown): void }) {
+      this.o = o;
+    }
+    configure() {
+      this.state = 'configured';
+    }
+    decode(c: { timestamp: number }) {
+      this.o.output({ timestamp: c.timestamp, close() {} });
+    }
+    close() {
+      this.state = 'closed';
+    }
+  };
+  const shown: number[] = [];
+  const player = playVideo((f) => shown.push(f.timestamp / 1000));
+  const push = (n: number, key = false) => player.push({ n, key, at: n, paint: null, bytes: new Uint8Array(1) });
+  push(4); // Joined halfway.
+  push(5, true);
+  push(6);
+  push(3, true); // Left over from before.
+  push(8); // 7 is missing.
+  push(9);
+  push(10, true);
+  push(11);
+  await new Promise((r) => setTimeout(r, 300));
+  player.stop();
+  Object.assign(g, before);
+  assert.deepEqual(shown, [5, 6, 10, 11]);
 });

@@ -1,12 +1,13 @@
 /**
  * Phone and TV on different devices (see firestore.rules): the phone writes casts/{code} and the TV watches it.
- * casts/{code}/camera/offer and /answer help the two find each other. Only when that fails and the player allows it, /ask and
- * /relay carry encrypted stills.
+ * casts/{code}/camera/offer and /answer help the two find each other. When that fails the TV writes /ask, and if the player
+ * allows it encrypted video goes through the Realtime Database (live.ts). Where that doesn't work, /relay carries stills.
  */
 import { loadFirebase } from '@/lib/firebase';
 import { KEYS, loadJSON, saveJSON } from '@/lib/storage';
 
-import { readSignal, type CameraLink } from './camera';
+import { readSignal, type CameraLink, type CameraSignal } from './camera';
+import { liveReceiver, liveSender } from './live';
 import { readMessage, type CastMessage } from './view';
 
 async function open() {
@@ -66,8 +67,16 @@ async function mayRelay(): Promise<boolean> {
 /** Camera signals for one side of a code. Errors only cost the picture, so they are ignored. */
 export function cameraByCode(code: string, side: 'phone' | 'tv'): CameraLink {
   const theirs = side === 'phone' ? ['answer', 'ask'] : ['offer', 'relay'];
+  const sender = liveSender(code);
+  let hear: ((s: CameraSignal) => void) | null = null;
+  let deaf: (() => void) | null = null;
   return {
+    video: side === 'phone',
     async send(s) {
+      if (s.rtc === 'video') return sender.send(s);
+      if (s.rtc === 'stop') sender.stop();
+      // Only now, so that TVs with a direct picture don't take up one of the live database's connections.
+      if (s.rtc === 'ask' && hear) deaf ??= liveReceiver(code, (signal) => hear?.(signal));
       // Those are for links that stay on this device. Through the database only encrypted ones go.
       if (s.rtc === 'frame') return;
       try {
@@ -81,6 +90,7 @@ export function cameraByCode(code: string, side: 'phone' | 'tv'): CameraLink {
       }
     },
     listen(onSignal) {
+      hear = onSignal;
       const ends = theirs.map((name) =>
         watch(
           [code, 'camera', name],
@@ -91,7 +101,12 @@ export function cameraByCode(code: string, side: 'phone' | 'tv'): CameraLink {
           () => {},
         ),
       );
-      return () => ends.forEach((end) => end());
+      return () => {
+        ends.forEach((end) => end());
+        deaf?.();
+        deaf = null;
+        hear = null;
+      };
     },
   };
 }

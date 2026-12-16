@@ -8,7 +8,7 @@ import { applyCameraSettings } from '@/hooks/useCameraSettings';
 import { readSignal, type CameraLink } from '@/lib/cast/camera';
 import { readCameraSettings, type CameraSettings } from '@/lib/pose/cameraOptions';
 
-type Target = Pick<LiveCameraProps, 'kind' | 'setKey' | 'active'> & { tv: boolean; relay?: boolean; camera?: CameraSettings };
+type Target = Pick<LiveCameraProps, 'kind' | 'setKey' | 'active'> & { tv: boolean; relay?: boolean; video?: boolean; camera?: CameraSettings };
 type Body<T> = T extends unknown ? Omit<T, 'type'> : never;
 
 function post(msg: Body<LiveCameraMessage>) {
@@ -37,7 +37,8 @@ export default function EmbeddedCamera() {
       target.tv
         ? {
             relay: target.relay,
-            send: (signal) => post({ event: 'signal', signal }),
+            video: target.video,
+            send: async (signal) => post({ event: 'signal', signal }),
             listen(onSignal) {
               const page = window as unknown as { __pitchTv?: (s: unknown) => void };
               page.__pitchTv = (raw) => {
@@ -50,7 +51,7 @@ export default function EmbeddedCamera() {
             },
           }
         : null,
-    [target.tv, target.relay],
+    [target.tv, target.relay, target.video],
   );
 
   if (embedded === false) return <Redirect href="/train" />;

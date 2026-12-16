@@ -1,0 +1,18 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "live": {
+      "$code": {
+        ".read": "$code.length === 8",
+        ".write": "auth != null && (!data.exists() || data.child('owner').val() === auth.uid) && (!newData.exists() || newData.child('owner').val() === auth.uid)",
+        ".validate": "$code.matches(/^[A-HJ-NP-Z2-9]{8}$/) && newData.hasChild('owner')",
+        "owner": { ".validate": "newData.val() === auth.uid" },
+        "v": {
+          "$slot": { ".validate": "$slot.matches(/^[0-9][0-9]?$/) && newData.isString() && newData.val().length <= 400000" }
+        },
+        "$other": { ".validate": false }
+      }
+    }
+  }
+}

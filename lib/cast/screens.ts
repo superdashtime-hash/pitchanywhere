@@ -60,7 +60,8 @@ function cameraOver(post: (data: string) => void): { link: CameraLink; hear: (da
   return {
     link: {
       frames: true,
-      send: (s) => post(JSON.stringify(s)),
+      video: true,
+      send: async (s) => post(JSON.stringify(s)),
       listen(onSignal) {
         listeners.add(onSignal);
         if (offer) onSignal(offer);

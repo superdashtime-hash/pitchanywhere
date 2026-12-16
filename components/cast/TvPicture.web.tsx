@@ -11,6 +11,8 @@ export function TvPicture({ link, fit, onAspect, onTrouble }: { link: CameraLink
   const video = useRef<HTMLVideoElement | null>(null);
   const canvas = useRef<HTMLCanvasElement | null>(null);
   const image = useRef<HTMLImageElement | null>(null);
+  const screen = useRef<HTMLCanvasElement | null>(null);
+  const [moving, setMoving] = useState(false);
   const [stream, setStream] = useState<MediaStream | null>(null);
   const [still, setStill] = useState<string | null>(null);
   const [mirror, setMirror] = useState(true);
@@ -22,8 +24,8 @@ export function TvPicture({ link, fit, onAspect, onTrouble }: { link: CameraLink
     const paint = (p: Paint) => {
       const c = canvas.current;
       setMirror(p.mirror !== false);
-      const w = video.current?.videoWidth || image.current?.naturalWidth;
-      const h = video.current?.videoHeight || image.current?.naturalHeight;
+      const w = video.current?.videoWidth || screen.current?.width || image.current?.naturalWidth;
+      const h = video.current?.videoHeight || screen.current?.height || image.current?.naturalHeight;
       if (!c || !w || !h) return;
       if (c.width !== w || c.height !== h) {
         c.width = w;
@@ -34,11 +36,38 @@ export function TvPicture({ link, fit, onAspect, onTrouble }: { link: CameraLink
       drawSkeleton(ctx, p.pose, c.width, c.height, p.good);
       if (p.ball) drawBall(ctx, c.height, p.ball.trail, p.ball.bursts, p.ball.t, p.ball.seen);
     };
+    let framed = false;
+    let shape = '';
     const end = watchCamera(link, {
       stream: setStream,
       still: setStill,
+      frame: (f) => {
+        framed = f !== null;
+        setMoving(framed);
+        if (!f) {
+          shape = '';
+          return;
+        }
+        const c = screen.current;
+        const [w, h] = [f.displayWidth, f.displayHeight];
+        // Without a canvas on the page yet this one is skipped: the next is a blink away.
+        if (c) {
+          if (c.width !== w || c.height !== h) {
+            c.width = w;
+            c.height = h;
+          }
+          c.getContext('2d')?.drawImage(f, 0, 0);
+        }
+        f.close();
+        if (shape !== `${w}x${h}`) {
+          shape = `${w}x${h}`;
+          report.current.onAspect(w / h);
+        }
+      },
       trouble: (t) => report.current.onTrouble(t),
       paint: (p) => {
+        // These come with their picture.
+        if (framed) return paint(p);
         const id = setTimeout(() => {
           timers.delete(id);
           paint(p);
@@ -54,7 +83,7 @@ export function TvPicture({ link, fit, onAspect, onTrouble }: { link: CameraLink
     };
   }, [link]);
 
-  const nothing = !stream && !still;
+  const nothing = !stream && !still && !moving;
   useEffect(() => {
     if (nothing) report.current.onAspect(null);
   }, [nothing]);
@@ -83,6 +112,8 @@ export function TvPicture({ link, fit, onAspect, onTrouble }: { link: CameraLink
           onResize={(e) => measure(e.currentTarget.videoWidth, e.currentTarget.videoHeight)}
           style={style}
         />
+      ) : moving ? (
+        <canvas ref={screen} role="img" aria-label="Camera picture" style={style} />
       ) : (
         <img ref={image} src={still ?? undefined} alt="Camera picture" onLoad={(e) => measure(e.currentTarget.naturalWidth, e.currentTarget.naturalHeight)} style={style} />
       )}

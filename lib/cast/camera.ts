@@ -4,10 +4,12 @@
  * second picture to make.
  *
  * Some browsers and VPNs block WebRTC. A link that stays on this device or its own cast connection (`frames`) then carries
- * still pictures instead, a few a second. For a TV code there is no such link, so if the player allows it (`relay`)
- * encrypted stills go through the database: see relay.ts. The TV asks for them when the direct way doesn't work.
+ * video or stills instead. For a TV code there is no such link, so if the player allows it (`relay`) they go through a
+ * database, encrypted: see relay.ts. The TV asks for them when the direct way doesn't work. Video (video.ts) needs a
+ * recent browser on both sides; stills always work.
  */
-import { fromBase64, relayKeys, seal, toBase64, unseal, type RelayFrame, type RelayKeys } from '@/lib/cast/relay';
+import { fromBase64, relayKeys, seal, sealPart, toBase64, unseal, unsealPart, type RelayFrame, type RelayKeys } from '@/lib/cast/relay';
+import { canPlayVideo, canSendVideo, playVideo, sendVideo } from '@/lib/cast/video';
 import type { Landmark } from '@/lib/pose/geometry';
 
 export type CameraSignal =
@@ -15,20 +17,24 @@ export type CameraSignal =
   | { rtc: 'answer'; id: string; tv: string; sdp: string }
   | { rtc: 'stop' }
   | { rtc: 'frame'; img: string; paint: string }
-  /** The TV wants encrypted stills; `key` is its public key. */
+  /** The TV wants encrypted pictures; `key` is its public key. Its name ends in VIDEO_TV when it can play video. */
   | { rtc: 'ask'; tv: string; key: string }
   /** A batch of them for that TV, with the phone's public key. */
-  | { rtc: 'relay'; to: string; key: string; n: number; data: string };
+  | { rtc: 'relay'; to: string; key: string; n: number; data: string }
+  /** One frame of video, likewise. */
+  | { rtc: 'video'; to: string; key: string; n: number; data: string };
 
 /** Carries signals between phone and TV, whichever way they are linked. `listen` returns a function that stops it. */
 export interface CameraLink {
-  /** May resolve once the signal has gone out. */
+  /** May resolve once the signal has gone out. For video it rejects when that doesn't work. */
   send(s: CameraSignal): void | Promise<void>;
   listen(onSignal: (s: CameraSignal) => void): () => void;
   /** Whether pictures may go over this link itself. Never for links through a server. */
   frames?: boolean;
   /** Whether the player allows encrypted pictures through the database. Phone side only. */
   relay?: boolean;
+  /** Whether this link is quick enough for video. Phone side only. */
+  video?: boolean;
 }
 
 interface BallSpot {
@@ -56,6 +62,9 @@ export interface Paint {
 /** Keep in step with firestore.rules. */
 const RELAY_MAX = 400_000;
 
+/** Marks the name of a TV that can play video. Older phones just see a name. */
+const VIDEO_TV = '.v';
+
 const str = (x: unknown, max: number): x is string => typeof x === 'string' && x.length > 0 && x.length <= max;
 
 export function readSignal(raw: unknown): CameraSignal | null {
@@ -72,7 +81,7 @@ export function readSignal(raw: unknown): CameraSignal | null {
   if (s.rtc === 'stop') return { rtc: 'stop' };
   if (s.rtc === 'frame') return str(s.img, 400_000) && s.img.startsWith('data:image/jpeg;base64,') && str(s.paint, 20_000) ? { rtc: 'frame', img: s.img, paint: s.paint } : null;
   if (s.rtc === 'ask') return str(s.tv, 40) && str(s.key, 200) ? { rtc: 'ask', tv: s.tv, key: s.key } : null;
-  if (s.rtc === 'relay') return str(s.to, 40) && str(s.key, 200) && typeof s.n === 'number' && str(s.data, RELAY_MAX) ? { rtc: 'relay', to: s.to, key: s.key, n: s.n, data: s.data } : null;
+  if (s.rtc === 'relay' || s.rtc === 'video') return str(s.to, 40) && str(s.key, 200) && typeof s.n === 'number' && str(s.data, RELAY_MAX) ? { rtc: s.rtc, to: s.to, key: s.key, n: s.n, data: s.data } : null;
   if (!str(s.id, 40) || !str(s.sdp, 20_000)) return null;
   if (s.rtc === 'offer') return { rtc: 'offer', id: s.id, sdp: s.sdp };
   if (s.rtc === 'answer' && str(s.tv, 40)) return { rtc: 'answer', id: s.id, tv: s.tv, sdp: s.sdp };
@@ -191,8 +200,11 @@ export function shareCamera(stream: MediaStream, link: CameraLink): { paint(p: P
   let timer: ReturnType<typeof setTimeout> | undefined;
   let lastPaint: Paint = { good: false };
 
-  /** The TV that asked for encrypted stills. */
+  /** The TV that asked for encrypted pictures. */
   let viewer: { asked: string; to: string; mine: string; key: CryptoKey } | null = null;
+  let video: ReturnType<typeof sendVideo> | null = null;
+  let videoBroken = false;
+  let painted: Paint | null = null;
   let keys: Promise<RelayKeys> | null = null;
   const relayTo = async (to: string, asked: string) => {
     try {
@@ -201,6 +213,36 @@ export function shareCamera(stream: MediaStream, link: CameraLink): { paint(p: P
       viewer = { asked, to, mine: k.mine, key: await k.shared(asked) };
     } catch {
       // Not a key, or a browser without encryption: no picture.
+      return;
+    }
+    if (video) video.key();
+    else if (link.video && to.endsWith(VIDEO_TV) && !videoBroken && (await canSendVideo()) && !stopped && !video) startVideo();
+  };
+  const startVideo = () => {
+    // Encrypting takes a different time for each frame, but they have to leave in order.
+    let last: Promise<unknown> = Promise.resolve();
+    try {
+      video = sendVideo(stream, {
+        wanted: () => pc?.connectionState !== 'connected',
+        paint() {
+          if (painted === lastPaint) return null;
+          painted = lastPaint;
+          return packPaint(lastPaint);
+        },
+        send(part) {
+          const to = viewer!;
+          const sealed = last.then(() => sealPart(to.key, part));
+          last = sealed.catch(() => {});
+          return sealed.then((data) => (stopped ? undefined : link.send({ rtc: 'video', to: to.to, key: to.mine, n: part.n, data })));
+        },
+        failed() {
+          // Stills take over.
+          videoBroken = true;
+          video = null;
+        },
+      });
+    } catch {
+      videoBroken = true;
     }
   };
 
@@ -240,7 +282,7 @@ export function shareCamera(stream: MediaStream, link: CameraLink): { paint(p: P
 
   const unlisten = link.listen((s) => {
     if (s.rtc === 'ask') {
-      if (link.relay && !stopped && viewer?.asked !== s.key) void relayTo(s.tv, s.key);
+      if ((link.relay || link.frames) && !stopped && viewer?.asked !== s.key) void relayTo(s.tv, s.key);
       return;
     }
     if (s.rtc !== 'answer' || s.id !== id || !pc || stopped) return;
@@ -259,7 +301,7 @@ export function shareCamera(stream: MediaStream, link: CameraLink): { paint(p: P
           apartSince = Date.now();
           return;
         }
-        if (Date.now() - apartSince < FRAMES_AFTER_MS) return;
+        if (video || Date.now() - apartSince < FRAMES_AFTER_MS) return;
         camera ??= stills(stream, FRAME_SIZE, 0.55);
         const img = camera.take();
         if (img) void link.send({ rtc: 'frame', img, paint: packPaint(lastPaint) });
@@ -273,7 +315,7 @@ export function shareCamera(stream: MediaStream, link: CameraLink): { paint(p: P
   let sending = false;
   const relay = link.relay
     ? setInterval(() => {
-        if (!viewer || pc?.connectionState === 'connected') {
+        if (!viewer || video || pc?.connectionState === 'connected') {
           batch = [];
           return;
         }
@@ -311,6 +353,7 @@ export function shareCamera(stream: MediaStream, link: CameraLink): { paint(p: P
       clearInterval(relay);
       camera?.stop();
       small?.stop();
+      video?.stop();
       unlisten();
       pc?.close();
       void link.send({ rtc: 'stop' });
@@ -323,15 +366,19 @@ export type CameraTrouble = 'unsupported' | 'hidden' | 'unreachable';
 
 /** How long a connection may take before the TV says something is wrong. */
 const TROUBLE_MS = 8000;
-/** Without a new batch for this long the stills have stopped. */
+/** When to ask for another way. On a working network the direct one needs a second or so. */
+const ASK_MS = 3000;
+/** Without new pictures for this long they have stopped. */
 const RELAY_LOST_MS = 8000;
 
-/** TV side. `onStream` and `onStill` get null when there is no picture (any more). Returns a function that ends it. */
+/** TV side. `stream`, `still` and `frame` get null when they have no picture (any more). `frame` must close it. Returns a function that ends it. */
 export function watchCamera(
   link: CameraLink,
-  on: { stream(s: MediaStream | null): void; still(img: string | null): void; paint(p: Paint): void; trouble(t: CameraTrouble | null): void },
+  on: { stream(s: MediaStream | null): void; still(img: string | null): void; frame(f: VideoFrame | null): void; paint(p: Paint): void; trouble(t: CameraTrouble | null): void },
 ): () => void {
   const tv = name();
+  /** The name pictures through a database are for. */
+  let viewer = tv;
   let pc: RTCPeerConnection | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const drop = () => {
@@ -344,30 +391,75 @@ export function watchCamera(
   let from: { key: string; shared: Promise<CryptoKey> } | null = null;
   let ended = false;
   let silent: ReturnType<typeof setTimeout> | undefined;
+  let asking: ReturnType<typeof setTimeout> | undefined;
+  let player: ReturnType<typeof playVideo> | null = null;
   const playing = new Set<ReturnType<typeof setTimeout>>();
   const hush = () => {
     clearTimeout(silent);
     playing.forEach(clearTimeout);
     playing.clear();
   };
+  /** Nothing but a direct picture any more. */
+  const clear = () => {
+    hush();
+    player?.stop();
+    player = null;
+    on.still(null);
+    on.frame(null);
+  };
   const ask = async () => {
     try {
       keys ??= relayKeys();
       const { mine } = await keys;
-      if (!ended) await link.send({ rtc: 'ask', tv, key: mine });
+      if (await canPlayVideo()) viewer = tv + VIDEO_TV;
+      if (!ended) await link.send({ rtc: 'ask', tv: viewer, key: mine });
     } catch {
       // No encryption in this browser: the message on the screen stays.
     }
   };
+  const secret = async (theirs: Promise<RelayKeys>, key: string) => {
+    const k = await theirs;
+    if (from?.key !== key) {
+      from = { key, shared: k.shared(key) };
+      // The phone started over, and counts from one again.
+      player?.stop();
+      player = null;
+    }
+    return from.shared;
+  };
+  const expectMore = () => {
+    clearTimeout(silent);
+    silent = setTimeout(() => {
+      clear();
+      on.trouble('unreachable');
+    }, RELAY_LOST_MS);
+  };
+  const roll = async (key: string, data: string) => {
+    if (!keys) return;
+    const part = await unsealPart(await secret(keys, key), data);
+    if (!part || ended || pc?.connectionState === 'connected') return;
+    player ??= playVideo((frame, paint) => {
+      if (ended || pc?.connectionState === 'connected') return frame.close();
+      fine();
+      on.stream(null);
+      on.still(null);
+      on.frame(frame);
+      const p = unpackPaint(paint);
+      if (p) on.paint(p);
+      expectMore();
+    });
+    player.push(part);
+  };
+  /** Frames have to be opened in the order they came. */
+  let rolling: Promise<unknown> = Promise.resolve();
   const play = async (key: string, data: string) => {
     if (!keys) return;
-    const k = await keys;
-    if (from?.key !== key) from = { key, shared: k.shared(key) };
-    const frames = await unseal(await from.shared, data);
+    const frames = await unseal(await secret(keys, key), data);
     if (!frames || ended || pc?.connectionState === 'connected') return;
     fine();
     hush();
     on.stream(null);
+    on.frame(null);
     for (const f of frames) {
       const id = setTimeout(() => {
         playing.delete(id);
@@ -377,14 +469,13 @@ export function watchCamera(
       }, f.at);
       playing.add(id);
     }
-    silent = setTimeout(() => {
-      on.still(null);
-      on.trouble('unreachable');
-    }, RELAY_LOST_MS);
+    expectMore();
   };
   const fine = () => {
     clearTimeout(timer);
+    clearTimeout(asking);
     timer = undefined;
+    asking = undefined;
     on.trouble(null);
   };
   const answer = async (id: string, sdp: string) => {
@@ -393,10 +484,10 @@ export function watchCamera(
     const report = () => {
       timer = undefined;
       on.trouble(reason);
-      void ask();
     };
     // Only the first of several tries starts the clock.
-    timer ??= setTimeout(report, reason === 'unreachable' ? TROUBLE_MS : 3000);
+    timer ??= setTimeout(report, reason === 'unreachable' ? TROUBLE_MS : ASK_MS + 1500);
+    asking ??= setTimeout(() => void ask(), ASK_MS);
     try {
       const mine = new RTCPeerConnection(RTC);
       pc = mine;
@@ -414,8 +505,7 @@ export function watchCamera(
         if (pc !== mine) return;
         if (mine.connectionState === 'connected') {
           fine();
-          hush();
-          on.still(null);
+          clear();
           on.stream(stream);
         } else if (mine.connectionState === 'failed' || mine.connectionState === 'closed') drop();
       };
@@ -435,15 +525,17 @@ export function watchCamera(
       if (pc?.connectionState === 'connected') return;
       fine();
       on.stream(null);
+      on.frame(null);
       on.still(s.img);
       const p = unpackPaint(s.paint);
       if (p) on.paint(p);
     } else if (s.rtc === 'relay') {
-      if (s.to === tv) void play(s.key, s.data).catch(() => {});
+      if (s.to === viewer) void play(s.key, s.data).catch(() => {});
+    } else if (s.rtc === 'video') {
+      if (s.to === viewer) rolling = rolling.then(() => roll(s.key, s.data)).catch(() => {});
     } else if (s.rtc === 'stop') {
       fine();
-      hush();
-      on.still(null);
+      clear();
       drop();
     }
   });
@@ -451,7 +543,9 @@ export function watchCamera(
     ended = true;
     unlisten();
     clearTimeout(timer);
+    clearTimeout(asking);
     hush();
+    player?.stop();
     pc?.close();
     pc = null;
   };

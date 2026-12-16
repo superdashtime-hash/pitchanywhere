@@ -41,6 +41,8 @@ export const KEYS = {
   camera: 'pitchanywhere.camera.v1',
   /** How many camera pictures went through the database today. */
   relay: 'pitchanywhere.relay.v1',
+  /** How much video went through the live database today. */
+  video: 'pitchanywhere.video.v1',
   /** The TV this phone last sent to. */
   tvCode: 'pitchanywhere.tvCode.v1',
   /** This device's own code, when it is the TV. */

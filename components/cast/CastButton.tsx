@@ -87,7 +87,7 @@ function CastSheet({ onClose }: { onClose: () => void }) {
                 <View className="flex-1">
                   <Text className="text-sm font-bold text-white">Use the internet if the TV can’t be reached</Text>
                   <Text className="text-xs leading-4 text-ink-soft">
-                    For a TV code on an Xbox or another network. Pictures are encrypted on your phone for that TV, replaced about every second, and deleted when you stop. Choppier, a little behind, and up to about 2 hours a day.
+                    For a TV code on an Xbox or another network. Pictures are encrypted on your phone for that TV, and deleted when you stop. Up to about 2 hours a day.
                   </Text>
                 </View>
                 <Switch
