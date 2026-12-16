@@ -5,11 +5,12 @@ import { Button, formatSeconds } from '@/components/ui';
 import { COLORS } from '@/constants/options';
 import { cue as beep } from '@/lib/feedback';
 import type { AnalyzerSummary, FrameResult } from '@/lib/pose/analyzers';
-import type { Tracking } from '@/lib/pose/workout';
+import { followsBall, type Tracking } from '@/lib/pose/workout';
 import { say } from '@/lib/voice';
 
 import { LiveCamera } from './LiveCamera';
-import { BarButton, CameraError, CameraLoading, CameraModal, CueBar, FullscreenButton, SeenLine, Tile, WALK_BACK_MS } from './parts';
+import { BallSeenLine, BarButton, CameraError, CameraLoading, CameraModal, CueBar, FullscreenButton, SeenLine, Tile, TouchStrip, WALK_BACK_MS } from './parts';
+import type { BallStatus } from './types';
 
 export interface RunStep extends Tracking {
   id: string;
@@ -22,6 +23,8 @@ export interface RunStep extends Tracking {
   untilDrop?: boolean;
   /** Stop by itself at this many reps. */
   goal?: number;
+  /** The goal is juggles in a row. */
+  inARow?: boolean;
 }
 
 export interface RunResult {
@@ -37,6 +40,7 @@ export function CameraRun({ steps, onDone, onClose }: { steps: RunStep[]; onDone
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [error, setError] = useState('');
   const [seen, setSeen] = useState(false);
+  const [ball, setBall] = useState<BallStatus>('off');
   const [idx, setIdx] = useState(0);
   const [phase, setPhase] = useState<'get-set' | 'live'>('get-set');
   const [elapsed, setElapsed] = useState(0);
@@ -126,7 +130,7 @@ export function CameraRun({ steps, onDone, onClose }: { steps: RunStep[]; onDone
     const fix = f.cue?.kind === 'fix' ? f.cue : null;
     if (fix && fix.id !== lastFix.current) say(fix.text);
     lastFix.current = fix?.id ?? '';
-    if (step.goal && value.reps >= step.goal) finishStep();
+    if (step.goal && (step.inARow ? (value.ball?.bestStreak ?? 0) : value.reps) >= step.goal) finishStep();
     else if (step.untilDrop && (value.bestHoldMs ?? 0) >= 2000 && f.holdMs === 0) finishStep();
   };
 
@@ -149,6 +153,7 @@ export function CameraRun({ steps, onDone, onClose }: { steps: RunStep[]; onDone
             if (step.countsReps) beep('rep');
           }}
           onSeen={setSeen}
+          onBall={setBall}
           onFrame={onFrame}
         />
         {status === 'loading' ? (
@@ -156,7 +161,11 @@ export function CameraRun({ steps, onDone, onClose }: { steps: RunStep[]; onDone
         ) : isLive ? (
           <View pointerEvents="none" className="absolute inset-x-3 top-3 gap-2">
             <View className="flex-row items-start justify-between">
-              {step.countsReps ? (
+              {step.kind === 'juggling' ? (
+                <Tile value={frame?.ball?.streak ?? 0} label={step.goal ? `in a row · goal ${step.goal}` : 'in a row'} />
+              ) : step.kind === 'touches' ? (
+                <Tile value={frame?.ball?.touches ?? 0} label="touches" />
+              ) : step.countsReps ? (
                 <Tile value={frame?.reps ?? 0} label={step.goal ? `of ${step.goal} ${step.repLabel}` : step.repLabel} />
               ) : holds ? (
                 <Tile value={`${Math.floor((frame?.holdMs ?? 0) / 1000)}s`} label="hold" />
@@ -166,9 +175,10 @@ export function CameraRun({ steps, onDone, onClose }: { steps: RunStep[]; onDone
               <Tile value={formatSeconds(shown)} label={step.seconds === null ? 'time' : 'left'} color={step.seconds !== null && shown <= 3 ? COLORS.amber : COLORS.white} />
             </View>
             <CueBar title={step.title} cue={frame?.cue} fallback={step.how} />
+            {followsBall(step.kind) && frame?.ball && <TouchStrip ball={frame.ball} juggling={step.kind === 'juggling'} />}
           </View>
         ) : (
-          <View className="absolute inset-0 items-center justify-center gap-2 bg-ink/70 px-5">
+          <View pointerEvents="none" className="absolute inset-0 items-center justify-center gap-2 bg-ink/50 px-5">
             <Text className="text-lg font-black tracking-[4px] text-amber">{steps.length > 1 ? `${idx + 1} OF ${steps.length} · GET SET` : 'GET SET'}</Text>
             <Text className={`${height >= 500 ? 'text-9xl' : 'text-6xl'} font-black text-white`} style={{ fontVariant: ['tabular-nums'] }}>
               {Math.max(0, Math.ceil((WALK_BACK_MS - elapsed) / 1000))}
@@ -176,6 +186,7 @@ export function CameraRun({ steps, onDone, onClose }: { steps: RunStep[]; onDone
             <Text className="text-center text-3xl font-black text-white">{step.title}</Text>
             <Text className="text-center text-lg text-slate-200">{step.how}</Text>
             <SeenLine seen={seen} />
+            <BallSeenLine ball={ball} />
           </View>
         )}
       </View>

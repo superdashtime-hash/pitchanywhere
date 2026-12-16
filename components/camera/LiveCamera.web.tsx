@@ -1,21 +1,25 @@
 import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 
+import { BallFinder } from '@/lib/ball/finder';
+import { tapToPicture } from '@/lib/ball/tracker';
 import { canSee, createAnalyzer, type Analyzer } from '@/lib/pose/analyzers';
 import { cameraFit } from '@/lib/pose/geometry';
 import { PoseStabilizer } from '@/lib/pose/stabilizer';
-import { cameraErrorText, drawSkeleton, openTracker } from '@/lib/pose/tracker';
+import { cameraErrorText, drawBall, drawSkeleton, openTracker } from '@/lib/pose/tracker';
+import { followsBall } from '@/lib/pose/workout';
 
-import type { LiveCameraProps } from './types';
+import type { BallStatus, LiveCameraProps } from './types';
 
-/** Camera picture with the skeleton on top. Stays open for a whole session; a new `setKey` starts a fresh count. */
+/** Camera picture with the skeleton and the ball on top. Tapping the ball teaches it what to follow. Stays open for a whole session; a new `setKey` starts a fresh count. */
 export function LiveCamera(props: LiveCameraProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const latest = useRef(props);
   latest.current = props;
   const [videoAspect, setVideoAspect] = useState(4 / 3);
-  const [boxAspect, setBoxAspect] = useState(1);
+  const [box, setBox] = useState({ w: 1, h: 1 });
+  const finderRef = useRef<BallFinder | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -46,6 +50,11 @@ export function LiveCamera(props: LiveCameraProps) {
         let lastUi = 0;
         let lastVideoTime = -1;
         let seen: boolean | null = null;
+        let ballStatus: BallStatus | null = null;
+        let ballSeenAt = -Infinity;
+        let touches = 0;
+        const trail: { t: number; x: number; y: number; r: number }[] = [];
+        const bursts: { t: number; x: number; y: number; area: string }[] = [];
         latest.current.onStatus('ready');
 
         const loop = () => {
@@ -65,15 +74,39 @@ export function LiveCamera(props: LiveCameraProps) {
             seen = good;
             p.onSeen(good);
           }
+          // The camera's clock, not ours: touches show up as changes of speed, so timing has to be exact.
+          const vt = video.currentTime * 1000;
+          const follow = followsBall(p.kind);
+          if (follow) finderRef.current ??= new BallFinder();
+          const finder = follow ? finderRef.current : null;
+          const fix = finder?.update(video, pose, vt) ?? null;
+          if (fix) {
+            ballSeenAt = vt;
+            trail.push(fix);
+          }
+          while (trail.length && vt - trail[0].t > 700) trail.shift();
+          const status: BallStatus = !finder ? 'off' : vt - ballSeenAt < 700 ? 'seen' : finder.ready ? 'lost' : 'loading';
+          if (status !== ballStatus) {
+            ballStatus = status;
+            p.onBall?.(status);
+          }
           if (p.active) {
             if (!analyzer || key !== p.setKey) {
               key = p.setKey;
               clock = 0;
               reps = 0;
+              touches = 0;
               analyzer = createAnalyzer(p.kind, aspect);
             }
             clock += dt; // Only time spent working counts, so pausing doesn't hurt the score.
-            const frame = analyzer.update(pose, clock);
+            const frame = analyzer.update(pose, clock, finder ? { t: vt, fix } : undefined);
+            if (frame.ball && frame.ball.touches > touches) {
+              // Touches are confirmed a moment later, so mark where the ball was then.
+              const at = trail.reduce<(typeof trail)[number] | null>((m, q) => (Math.abs(q.t - (vt - 230)) < Math.abs((m?.t ?? -Infinity) - (vt - 230)) ? q : m), null);
+              if (at) bursts.push({ t: vt, x: at.x, y: at.y, area: frame.ball.last?.split(' ').find((word) => word !== 'left' && word !== 'right') ?? '' });
+              if (bursts.length > 4) bursts.shift();
+              touches = frame.ball.touches;
+            }
             good = frame.good;
             if (frame.reps > reps) p.onReps(frame.reps - reps);
             reps = frame.reps;
@@ -89,7 +122,10 @@ export function LiveCamera(props: LiveCameraProps) {
               canvas.height = video.videoHeight;
             }
             const ctx = canvas.getContext('2d');
-            if (ctx) drawSkeleton(ctx, pose?.image, canvas.width, canvas.height, good);
+            if (ctx) {
+              drawSkeleton(ctx, pose?.image, canvas.width, canvas.height, good);
+              if (finder) drawBall(ctx, canvas.height, trail, bursts, vt, fix !== null);
+            }
           }
         };
         raf = requestAnimationFrame(loop);
@@ -102,15 +138,22 @@ export function LiveCamera(props: LiveCameraProps) {
       cancelled = true;
       cancelAnimationFrame(raf);
       stream?.getTracks().forEach((t) => t.stop());
+      finderRef.current = null;
     };
   }, []);
 
-  const picture = { position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: cameraFit(videoAspect, boxAspect), transform: 'scaleX(-1)' } as const;
+  const fit = cameraFit(videoAspect, box.w / box.h);
+  const onTap = (e: { clientX: number; clientY: number; currentTarget: HTMLElement }) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const at = tapToPicture({ x: e.clientX - r.left, y: e.clientY - r.top }, { w: r.width, h: r.height }, videoAspect, fit);
+    if (at) finderRef.current?.teach(at.x, at.y);
+  };
+  const picture = { position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: fit, transform: 'scaleX(-1)' } as const;
   const measure = (v: HTMLVideoElement) => setVideoAspect((v.videoWidth || 4) / (v.videoHeight || 3));
   return (
-    <View className="flex-1 overflow-hidden bg-black" onLayout={(e) => setBoxAspect(e.nativeEvent.layout.width / Math.max(1, e.nativeEvent.layout.height))}>
+    <View className="flex-1 overflow-hidden bg-black" onLayout={(e) => setBox({ w: e.nativeEvent.layout.width, h: Math.max(1, e.nativeEvent.layout.height) })}>
       <video ref={videoRef} playsInline muted aria-label="Your camera" onResize={(e) => measure(e.currentTarget)} onLoadedMetadata={(e) => measure(e.currentTarget)} style={picture} />
-      <canvas ref={canvasRef} style={picture} />
+      <canvas ref={canvasRef} style={picture} onClick={onTap} />
     </View>
   );
 }

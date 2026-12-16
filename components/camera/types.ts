@@ -21,13 +21,19 @@ export interface LiveCameraProps {
   /** Whether enough of the player is in the picture; sent when it changes, also between sets. */
   onSeen: (seen: boolean) => void;
   onFrame: (frame: FrameResult, summary: AnalyzerSummary, setKey: string) => void;
+  /** Sent when it changes, for drills that follow the ball. */
+  onBall?: (ball: BallStatus) => void;
 }
+
+/** off = this exercise doesn't follow a ball. */
+export type BallStatus = 'off' | 'loading' | 'lost' | 'seen';
 
 export type LiveCameraMessage = { type: 'pitchanywhere-live' } & (
   | { event: 'mounted' }
   | { event: 'status'; status: 'ready' | 'error'; message?: string }
   | { event: 'reps'; count: number }
   | { event: 'seen'; seen: boolean }
+  | { event: 'ball'; ball: BallStatus }
   | { event: 'frame'; frame: FrameResult; summary: AnalyzerSummary; setKey: string }
 );
 
@@ -45,5 +51,7 @@ export const POSE_MODEL_URLS = {
   full: `${MODELS}/pose_landmarker_full/float16/1/pose_landmarker_full.task`,
   lite: `${MODELS}/pose_landmarker_lite/float16/1/pose_landmarker_lite.task`,
 };
+/** Finds everyday objects, balls included. */
+export const OBJECT_MODEL_URL = 'https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/float16/1/efficientdet_lite0.tflite';
 export const WASM_URL = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MEDIAPIPE_VERSION}/wasm`;
 export const VISION_BUNDLE_URL = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MEDIAPIPE_VERSION}/vision_bundle.mjs`;

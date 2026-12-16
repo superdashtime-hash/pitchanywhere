@@ -10,7 +10,11 @@ import { Button, type IconName } from '@/components/ui';
 import { COLORS } from '@/constants/options';
 import { useFullscreen } from '@/hooks/useFullscreen';
 import { canFullscreen, enterFullscreen, exitFullscreen } from '@/lib/fullscreen';
+import type { BallLive } from '@/lib/ball/analyzer';
+import { placeText } from '@/lib/ball/touches';
 import type { LiveCue } from '@/lib/pose/analyzers';
+
+import type { BallStatus } from './types';
 
 /** Time to walk from the phone into the picture. */
 export const WALK_BACK_MS = 10_000;
@@ -58,7 +62,7 @@ export function CameraLoading() {
     <View className="absolute inset-0 items-center justify-center gap-2 bg-ink/80 px-6">
       <Ionicons name="hourglass-outline" size={28} color={COLORS.pitch} />
       <Text className="text-center text-base text-white">Starting the camera… Prop your phone up 2–3 m away.</Text>
-      <Text className="text-center text-xs text-ink-soft">🔒 Video is analysed on this device and never uploaded or saved. The first run downloads the pose model (about 10 MB).</Text>
+      <Text className="text-center text-xs text-ink-soft">🔒 Video is analysed on this device and never uploaded or saved. The first run downloads the tracking models (about 10 MB, or 17 MB with a ball).</Text>
     </View>
   );
 }
@@ -91,6 +95,32 @@ export function CueBar({ title, cue, fallback }: { title: string; cue: LiveCue |
 
 export function SeenLine({ seen }: { seen: boolean }) {
   return <Text className={`text-center text-base font-bold ${seen ? 'text-pitch' : 'text-amber'}`}>{seen ? '✓ I can see you' : 'Move back until I can see your head and feet'}</Text>;
+}
+
+/** Before a drill with a ball: whether the camera has found it, and what to do if not. */
+export function BallSeenLine({ ball }: { ball: BallStatus }) {
+  if (ball === 'off') return null;
+  return (
+    <Text className={`text-center text-base font-bold ${ball === 'seen' ? 'text-pitch' : 'text-amber'}`}>
+      {ball === 'seen' ? '✓ I can see the ball' : ball === 'loading' ? 'Getting ready to find the ball…' : 'Can’t find the ball. Hold it up, or pause and tap it on the screen'}
+    </Text>
+  );
+}
+
+/** The last touch, large enough to read while juggling. */
+export function TouchStrip({ ball, juggling }: { ball: BallLive; juggling: boolean }) {
+  return (
+    <View className="flex-row items-center justify-between gap-2 rounded-2xl bg-ink/80 px-4 py-2">
+      <View className="flex-1">
+        <Text className="text-xs font-bold uppercase text-ink-soft">Last touch</Text>
+        <Text className="text-xl font-black text-pitch">{ball.last ? placeText(ball.last) : '–'}</Text>
+      </View>
+      <View className="items-end">
+        <Text className="text-xs font-bold uppercase text-ink-soft">{juggling ? 'Best in a row' : 'In the air'}</Text>
+        <Text className="text-xl font-black text-white">{juggling ? ball.best : ball.streak}</Text>
+      </View>
+    </View>
+  );
 }
 
 export function BarButton({ icon, label, onPress }: { icon: IconName; label: string; onPress: () => void }) {

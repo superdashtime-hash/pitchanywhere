@@ -1,12 +1,18 @@
 /**
- * What the camera can do for each drill, skill test and challenge. It follows the player's body,
- * not the ball, so reps are only counted where body movement is the rep. Everything else still
- * gets the full-screen timer and a nudge when the player stops moving.
+ * What the camera can do for each drill, skill test and challenge. It follows the player's body and,
+ * for drills with a ball, the ball: every touch, what it was made with and how long it stays up.
+ * Reps are only counted where a movement or a touch is the rep. Elsewhere (laps, goals, wall passes)
+ * touches are still shown, and the player adds the reps.
  */
+import { addStats } from '@/lib/ball/touches';
+import { DRILL_MAP } from '@/data/drills';
 import type { AnalyzerKind } from '@/data/cameraExercises';
 import type { AnalyzerSummary } from '@/lib/pose/analyzers';
 
-export type TrackKind = AnalyzerKind | 'movement';
+/** juggling: touches that keep the ball up. touches: all of them. movement: no ball, nothing to count. */
+export type TrackKind = AnalyzerKind | 'movement' | 'juggling' | 'touches';
+
+export const followsBall = (kind: TrackKind) => kind === 'juggling' || kind === 'touches';
 
 export interface Tracking {
   kind: TrackKind;
@@ -14,8 +20,18 @@ export interface Tracking {
 }
 
 const MOVEMENT: Tracking = { kind: 'movement', countsReps: false };
+const BALL: Tracking = { kind: 'touches', countsReps: false };
+const JUGGLING: Tracking = { kind: 'juggling', countsReps: true };
 
 const DRILLS: Record<string, Tracking> = {
+  'sock-juggle-ladder': JUGGLING,
+  'walking-juggles': JUGGLING,
+  'tick-tocks': { kind: 'touches', countsReps: true },
+  // Their reps are catches and traps, not touches.
+  'thigh-catch-juggle': { kind: 'juggling', countsReps: false },
+  'chest-thigh-foot': { kind: 'juggling', countsReps: false },
+  // Sitting down hides where the floor is.
+  'sit-down-juggles': MOVEMENT,
   'toe-taps-sole-rolls': { kind: 'quick-feet', countsReps: true },
   'skater-hops': { kind: 'skater-hops', countsReps: true },
   'shadow-defending': { kind: 'defensive-stance', countsReps: true },
@@ -30,6 +46,9 @@ const DRILLS: Record<string, Tracking> = {
 };
 
 const TESTS: Record<string, Tracking> = {
+  juggles: JUGGLING,
+  'weak-juggles': JUGGLING,
+  'weak-passes': BALL,
   'toe-taps': { kind: 'quick-feet', countsReps: true },
   'fast-feet': { kind: 'quick-feet', countsReps: true },
   squats: { kind: 'squats', countsReps: true },
@@ -37,20 +56,32 @@ const TESTS: Record<string, Tracking> = {
   plank: { kind: 'plank', countsReps: false },
 };
 
-const CHALLENGES: Record<string, Tracking & { goal: number; seconds: number }> = {
+export interface Goal {
+  goal?: number;
+  seconds?: number;
+  /** The goal is juggles in a row, not a total. */
+  inARow?: boolean;
+}
+
+const CHALLENGES: Record<string, Tracking & Goal> = {
+  'c-sock-10': { ...JUGGLING, goal: 10, inARow: true },
+  'c-tennis-15': { ...JUGGLING, goal: 15, inARow: true },
+  'c-tennis-50': { ...JUGGLING, goal: 50, inARow: true },
   'c-toe-100': { kind: 'quick-feet', countsReps: true, goal: 100, seconds: 60 },
 };
 
-export const trackingFor = (drillId: string): Tracking => DRILLS[drillId] ?? MOVEMENT;
+export const trackingFor = (drillId: string): Tracking => DRILLS[drillId] ?? (DRILL_MAP[drillId]?.needs.ball ? BALL : MOVEMENT);
 export const testTracking = (testId: string): Tracking => TESTS[testId] ?? MOVEMENT;
-export const challengeTracking = (challengeId: string): Tracking & { goal?: number; seconds?: number } => CHALLENGES[challengeId] ?? MOVEMENT;
+export const challengeTracking = (challengeId: string): Tracking & Goal => CHALLENGES[challengeId] ?? BALL;
 
 /** Combine the sets of one drill. Scores are weighted by how long the player was in view. */
 export function combineSets(sets: AnalyzerSummary[]): AnalyzerSummary {
   const trackedMs = sets.reduce((n, s) => n + s.trackedMs, 0);
   const issues = new Map<string, number>();
   for (const s of sets) for (const i of s.issues) issues.set(i.id, (issues.get(i.id) ?? 0) + i.count);
+  const ball = sets.some((s) => s.ball) ? { ball: addStats(sets.map((s) => s.ball)) } : {};
   return {
+    ...ball,
     reps: sets.reduce((n, s) => n + s.reps, 0),
     score: trackedMs ? Math.round(sets.reduce((n, s) => n + s.score * s.trackedMs, 0) / trackedMs) : 0,
     trackedMs,

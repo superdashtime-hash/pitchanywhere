@@ -3,10 +3,12 @@ import { useEffect, useRef, useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 
 import { CameraRun, type RunResult, type RunStep } from '@/components/camera/CameraRun';
+import { TouchMap } from '@/components/camera/TouchMap';
 import { Ionicons } from '@/components/Icon';
 import { Button, Card, Header, ProgressBar } from '@/components/ui';
 import { COLORS } from '@/constants/options';
 import { CAMERA_MAP } from '@/data/cameraExercises';
+import type { BallStats } from '@/lib/ball/touches';
 import { cue, unlockAudio } from '@/lib/feedback';
 import { enterFullscreen } from '@/lib/fullscreen';
 import { testTracking } from '@/lib/pose/workout';
@@ -31,7 +33,9 @@ function cameraStep(test: SkillTest): RunStep {
 /** The score the camera measured, or null when the player has to enter it. */
 function cameraScore(test: SkillTest, r: RunResult): number | null {
   if (test.mode === 'hold') return Math.floor((r.summary.bestHoldMs ?? 0) / 1000);
-  if (!testTracking(test.id).countsReps) return null;
+  const { kind, countsReps } = testTracking(test.id);
+  if (!countsReps) return null;
+  if (kind === 'juggling') return (test.id === 'weak-juggles' ? r.summary.ball?.bestOneFoot : r.summary.ball?.bestStreak) ?? 0;
   // Fast feet counts right-foot landings only; the camera counts both feet.
   return test.id === 'fast-feet' ? Math.round(r.summary.reps / 2) : r.summary.reps;
 }
@@ -139,6 +143,7 @@ export function TestRunner({
   const [running, setRunning] = useState(false);
   const [camera, setCamera] = useState(false);
   const [note, setNote] = useState<{ testId: string; text: string } | null>(null);
+  const [touches, setTouches] = useState<{ testId: string; stats: BallStats } | null>(null);
   const test = tests[step];
   const text = scores[test.id] ?? '';
   const last = step === tests.length - 1;
@@ -153,7 +158,9 @@ export function TestRunner({
   const onCamera = ([result]: RunResult[]) => {
     setCamera(false);
     const score = result ? cameraScore(test, result) : null;
-    if (result && score === null) setNote({ testId: test.id, text: 'The camera can’t see the ball, so enter your own score.' });
+    const ball = result?.summary.ball;
+    setTouches(ball && ball.touches > 0 ? { testId: test.id, stats: ball } : null);
+    if (result && score === null) setNote({ testId: test.id, text: 'The camera can’t judge this one, so enter your own score.' });
     else if (!score) setNote({ testId: test.id, text: 'The camera couldn’t measure that. Try again, or enter your own score.' });
     else {
       set(String(score));
@@ -207,6 +214,11 @@ export function TestRunner({
           </View>
         )}
       </Card>
+      {touches?.testId === test.id && !running && (
+        <Card>
+          <TouchMap stats={touches.stats} />
+        </Card>
+      )}
       {!running && (
         <View className="gap-2">
           <Button label={last ? 'Save my scores' : 'Next'} icon={last ? 'checkmark' : undefined} disabled={text === ''} onPress={() => next(scores)} />

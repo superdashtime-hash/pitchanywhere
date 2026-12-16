@@ -1,3 +1,5 @@
+import type { BallStats } from '@/lib/ball/touches';
+
 export type SpaceId = 'hallway' | 'living' | 'driveway' | 'park' | 'wall';
 export type EquipmentId = 'ball' | 'soft' | 'markers' | 'wall' | 'none';
 export type CategoryId = 'touch' | 'dribbling' | 'passing' | 'shooting' | 'fitness';
@@ -128,6 +130,8 @@ export interface SessionLog {
   categories: CategoryId[];
   usedSoftBall: boolean;
   usedWall: boolean;
+  /** Ball touches the camera saw. */
+  ball?: BallStats;
 }
 
 export interface ProgressState {

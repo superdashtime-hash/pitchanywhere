@@ -1,0 +1,416 @@
+/**
+ * Turns the ball's path and the player's body into touches: when, with what, and whether the ball was in the air.
+ *
+ * A ball in flight only speeds up downwards, at a known rate. Any other sudden change means something hit it:
+ * a body part if one was there, the floor if it was down there, otherwise a wall (ignored).
+ */
+import { GRAVITY, type BallFix } from '@/lib/ball/tracker';
+import { L, visible, type PoseFrame } from '@/lib/pose/geometry';
+
+export const AREAS = ['head', 'shoulder', 'chest', 'thigh', 'knee', 'shin', 'foot'] as const;
+export type Area = (typeof AREAS)[number];
+export type Side = 'left' | 'right';
+export type Surface = 'top' | 'inside' | 'outside' | 'sole';
+
+export interface Touch {
+  t: number;
+  area: Area;
+  /** Missing for head and chest. */
+  side?: Side;
+  /** Which part of the foot, as well as one camera can tell. */
+  surface?: Surface;
+  /** The ball was off the floor, or was kicked up off it. */
+  aerial: boolean;
+}
+
+/** Totals for a set, drill or session. Plain numbers only, so it can be saved and synced as it is. */
+export interface BallStats {
+  touches: number;
+  aerial: number;
+  left: number;
+  right: number;
+  /** Most touches in a row without the ball hitting the floor or a hand. */
+  bestStreak: number;
+  /** The same with one foot only. */
+  bestOneFoot: number;
+  /** Highest the ball went, in metres above the floor (estimated). */
+  peak: number;
+  /** How long the ball was in view. */
+  seenMs: number;
+  /** Touches per place, e.g. { "left foot top": 4, "head": 1 }. */
+  places: Record<string, number>;
+}
+
+export const NO_TOUCHES: BallStats = { touches: 0, aerial: 0, left: 0, right: 0, bestStreak: 0, bestOneFoot: 0, peak: 0, seenMs: 0, places: {} };
+
+export function addStats(all: (BallStats | undefined)[]): BallStats {
+  const out: BallStats = { ...NO_TOUCHES, places: {} };
+  for (const s of all) {
+    if (!s) continue;
+    for (const k of ['touches', 'aerial', 'left', 'right', 'seenMs'] as const) out[k] += s[k];
+    for (const k of ['bestStreak', 'bestOneFoot', 'peak'] as const) out[k] = Math.max(out[k], s[k]);
+    for (const [place, n] of Object.entries(s.places)) out.places[place] = (out.places[place] ?? 0) + n;
+  }
+  return out;
+}
+
+export const placeOf = (x: Pick<Touch, 'area' | 'side' | 'surface'>) => [x.side, x.area, x.surface].filter(Boolean).join(' ');
+
+/** "left foot inside" → "Left foot, inside". */
+export function placeText(place: string): string {
+  const text = place.replace(/foot (\w+)$/, 'foot, $1');
+  return text[0].toUpperCase() + text.slice(1);
+}
+
+/** Touches per area and side for the body map, e.g. { "left foot": 7, head: 1 }. */
+export function areaCounts(stats: BallStats): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const [place, n] of Object.entries(stats.places)) {
+    const key = place.replace(/ (top|inside|outside|sole)$/, '');
+    out[key] = (out[key] ?? 0) + n;
+  }
+  return out;
+}
+
+interface Point {
+  x: number;
+  y: number;
+}
+interface Part {
+  area: Area | 'hand';
+  side?: Side;
+  a: Point;
+  b: Point;
+  /** Thickness, metres. */
+  rad: number;
+}
+interface Sample extends Point {
+  t: number;
+  r: number;
+  midX: number | null;
+  floor: number | null;
+}
+
+/** Sudden change of speed (m/s) that counts as being hit, in the air and along the floor. */
+const HIT_AIR = 1.6;
+const HIT_FLOOR = 0.9;
+/** Two touches can't be closer together than this. */
+const GAP_MS = 130;
+/** The ball must be this close to a body part (metres) to have been touched by it. */
+const REACH = 0.16;
+
+/** Body parts in metres, in the same frame as the ball. */
+function bodyParts(pose: PoseFrame, aspect: number, metre: number): Part[] {
+  const im = pose.image;
+  const at = (i: number): Point => ({ x: (im[i].x * aspect) / metre, y: im[i].y / metre });
+  const ok = (...ids: number[]) => ids.every((i) => visible(im[i], 0.4));
+  const mix = (p: Point, q: Point, k: number): Point => ({ x: p.x + (q.x - p.x) * k, y: p.y + (q.y - p.y) * k });
+  const parts: Part[] = [];
+  if (ok(L.nose)) parts.push({ area: 'head', a: at(L.nose), b: { x: at(L.nose).x, y: at(L.nose).y - 0.12 }, rad: 0.1 });
+  if (ok(L.lShoulder, L.rShoulder, L.lHip, L.rHip)) {
+    const top = mix(at(L.lShoulder), at(L.rShoulder), 0.5);
+    const hip = mix(at(L.lHip), at(L.rHip), 0.5);
+    parts.push({ area: 'chest', a: mix(top, hip, 0.15), b: mix(top, hip, 0.65), rad: 0.14 });
+  }
+  for (const s of [
+    { side: 'left', sh: L.lShoulder, hip: L.lHip, knee: L.lKnee, ankle: L.lAnkle, heel: L.lHeel, toe: L.lFoot, wrist: L.lWrist, hand: 19 },
+    { side: 'right', sh: L.rShoulder, hip: L.rHip, knee: L.rKnee, ankle: L.rAnkle, heel: L.rHeel, toe: L.rFoot, wrist: L.rWrist, hand: 20 },
+  ] as const) {
+    const { side } = s;
+    if (ok(s.sh)) parts.push({ area: 'shoulder', side, a: at(s.sh), b: at(s.sh), rad: 0.07 });
+    if (ok(s.hip, s.knee)) parts.push({ area: 'thigh', side, a: mix(at(s.hip), at(s.knee), 0.25), b: mix(at(s.hip), at(s.knee), 0.85), rad: 0.08 });
+    if (ok(s.knee)) parts.push({ area: 'knee', side, a: at(s.knee), b: at(s.knee), rad: 0.06 });
+    if (ok(s.knee, s.ankle)) parts.push({ area: 'shin', side, a: mix(at(s.knee), at(s.ankle), 0.25), b: mix(at(s.knee), at(s.ankle), 0.8), rad: 0.05 });
+    if (ok(s.ankle, s.toe)) parts.push({ area: 'foot', side, a: at(s.ankle), b: at(s.toe), rad: 0.04 });
+    if (ok(s.heel, s.toe)) parts.push({ area: 'foot', side, a: at(s.heel), b: at(s.toe), rad: 0.04 });
+    if (ok(s.wrist)) parts.push({ area: 'hand', side, a: at(s.wrist), b: at(visible(im[s.hand], 0.4) ? s.hand : s.wrist), rad: 0.06 });
+  }
+  return parts;
+}
+
+function nearest(p: Point, part: Part): Point {
+  const dx = part.b.x - part.a.x;
+  const dy = part.b.y - part.a.y;
+  const len = dx * dx + dy * dy;
+  const k = len === 0 ? 0 : Math.max(0, Math.min(1, ((p.x - part.a.x) * dx + (p.y - part.a.y) * dy) / len));
+  return { x: part.a.x + dx * k, y: part.a.y + dy * k };
+}
+
+/** Best-fit speed through some samples, m/s, at their average time. */
+function speed(s: Sample[]): { x: number; y: number; t: number } {
+  const n = s.length;
+  const mt = s.reduce((a, p) => a + p.t, 0) / n;
+  const mx = s.reduce((a, p) => a + p.x, 0) / n;
+  const my = s.reduce((a, p) => a + p.y, 0) / n;
+  let tt = 0;
+  let tx = 0;
+  let ty = 0;
+  for (const p of s) {
+    const dt = (p.t - mt) / 1000;
+    tt += dt * dt;
+    tx += dt * (p.x - mx);
+    ty += dt * (p.y - my);
+  }
+  return { x: tt ? tx / tt : 0, y: tt ? ty / tt : 0, t: mt };
+}
+
+interface Hit {
+  i: Sample;
+  size: number;
+  rolling: boolean;
+}
+
+/** When and where the ball was hit, and its speed (m/s) just before and after. */
+interface Contact extends Point {
+  t: number;
+  before: Point;
+  after: Point;
+}
+
+export class TouchDetector {
+  readonly stats: BallStats = { ...NO_TOUCHES, places: {} };
+  last: Touch | null = null;
+  /** Touches since the ball was last on the floor or in a hand. */
+  streak = 0;
+  private oneFoot: { side: Side | null; n: number } = { side: null, n: 0 };
+  private samples: Sample[] = [];
+  private hits: Hit[] = [];
+  private scoredTo = -Infinity;
+  private lastHitAt = -Infinity;
+  /** Kept apart from the ball, which is often hidden at the very moment it is touched. */
+  private bodies: { t: number; parts: Part[] }[] = [];
+  private feet: { t: number; y: number }[] = [];
+  private lowSince: number | null = null;
+  private nearTop = false;
+  private metre = 0;
+
+  constructor(private aspect: number) {}
+
+  /** Call on every frame. Returns the touches found, which are about a fifth of a second old by then. */
+  update(ball: BallFix | null, pose: PoseFrame | null, t: number): Touch[] {
+    const prev = this.samples[this.samples.length - 1];
+    const metreNow = ball?.metre ?? this.metre;
+    if (pose && metreNow) {
+      this.bodies.push({ t: ball?.t ?? t, parts: bodyParts(pose, this.aspect, metreNow) });
+      while (t - this.bodies[0].t > 900) this.bodies.shift();
+    }
+    if (!ball) {
+      // A high ball may leave the top of the picture and come back, so wait a little longer for that one.
+      const wait = this.nearTop ? 1600 : 1100;
+      if (prev && t - prev.t > wait) this.endStreak();
+      return this.settle(t);
+    }
+    if (prev && ball.t <= prev.t) return this.settle(t);
+    this.nearTop = ball.y < 0.2;
+    const { metre } = ball;
+    this.metre = metre;
+    const floor = this.floorAt(pose, ball.t, metre);
+    const hips = pose && visible(pose.image[L.lHip]) && visible(pose.image[L.rHip]) ? (((pose.image[L.lHip].x + pose.image[L.rHip].x) / 2) * this.aspect) / metre : null;
+    const s: Sample = { t: ball.t, x: ball.x / metre, y: ball.y / metre, r: ball.r / metre, midX: hips, floor };
+    this.samples.push(s);
+    while (this.samples.length && ball.t - this.samples[0].t > 900) this.samples.shift();
+    if (prev && ball.t - prev.t > 1100) this.endStreak(); // Paused, or out of the picture.
+    if (prev) this.stats.seenMs += Math.min(200, ball.t - prev.t);
+
+    if (this.held(ball.t)) this.endStreak();
+    const height = this.height(s);
+    if (height !== null) {
+      if (this.streak > 0) this.stats.peak = Math.max(this.stats.peak, Math.round(height * 10) / 10);
+      // Rolling or lying on the floor: the juggle is over even if no bounce was seen.
+      if (height < 0.07) {
+        this.lowSince ??= ball.t;
+        if (ball.t - this.lowSince > 250) this.endStreak();
+      } else this.lowSince = null;
+    }
+    return this.settle(t);
+  }
+
+  /** Even at the top of its flight a free ball drops 11 cm in 0.3 s, so one that hangs still is in someone's hands. */
+  private held(t: number): boolean {
+    const recent = this.samples.filter((p) => t - p.t <= 320);
+    if (recent.length < 5 || t - recent[0].t < 280) return false;
+    const ys = recent.map((p) => p.y);
+    return Math.max(...ys) - Math.min(...ys) < 0.06;
+  }
+
+  /** Gap between the bottom of the ball and the floor, in metres. */
+  private height(s: Sample): number | null {
+    return s.floor === null ? null : Math.max(0, s.floor - (s.y + s.r));
+  }
+
+  /** The floor is where the lower foot has been lately; a raised foot doesn't move it. */
+  private floorAt(pose: PoseFrame | null, t: number, metre: number): number | null {
+    if (pose) {
+      const ys = [L.lHeel, L.rHeel, L.lFoot, L.rFoot].filter((i) => visible(pose.image[i], 0.4)).map((i) => pose.image[i].y / metre);
+      if (ys.length) this.feet.push({ t, y: Math.max(...ys) + 0.03 });
+    }
+    while (this.feet.length && t - this.feet[0].t > 1500) this.feet.shift();
+    if (!this.feet.length) return null;
+    const sorted = this.feet.map((f) => f.y).sort((a, b) => a - b);
+    return sorted[Math.floor(sorted.length * 0.8)];
+  }
+
+  private settle(now: number): Touch[] {
+    // Measure how sharply the path bends at every sample that has enough of its future known.
+    const s = this.samples;
+    for (let i = 0; i < s.length; i++) {
+      if (s[i].t <= this.scoredTo) continue;
+      const newest = s[s.length - 1];
+      if (newest.t - s[i].t < 100 && now - s[i].t < 260) break;
+      this.scoredTo = s[i].t;
+      const side = (step: 1 | -1) => {
+        const out = [s[i]];
+        for (let j = i + step; j >= 0 && j < s.length; j += step) {
+          const gap = Math.abs(s[j].t - s[i].t);
+          if (gap > 200 || (out.length >= 3 && gap > 85)) break;
+          out.push(s[j]);
+        }
+        return out;
+      };
+      const a = side(-1);
+      const b = side(1);
+      if (a.length < 2 || b.length < 2) continue;
+      const before = speed(a);
+      const after = speed(b);
+      const low = (x: Sample[]) => x.every((p) => (this.height(p) ?? 1) < 0.06);
+      const rolling = low(a) && low(b);
+      const g = rolling ? 0 : (GRAVITY * (after.t - before.t)) / 1000;
+      const size = Math.hypot(after.x - before.x, after.y - before.y - g) / (rolling ? HIT_FLOOR : HIT_AIR);
+      if (size >= 1) this.hits.push({ i: s[i], size, rolling });
+    }
+
+    // Keep the sharpest point of each bend.
+    const found: Touch[] = [];
+    while (this.hits.length && (this.scoredTo - this.hits[0].i.t >= 90 || now - this.hits[0].i.t > 420)) {
+      const group = this.hits.filter((h) => h.i.t - this.hits[0].i.t <= 90);
+      const best = group.reduce((m, h) => (h.size > m.size ? h : m));
+      if (best !== group[0] && this.scoredTo - best.i.t < 90 && now - best.i.t <= 420) {
+        // Still rising: drop the earlier, weaker ones and wait for the peak.
+        this.hits = this.hits.filter((h) => h.i.t >= best.i.t);
+        break;
+      }
+      this.hits = this.hits.filter((h) => h.i.t > best.i.t + 90);
+      const contact = this.contact(best);
+      // Both ends of a gap in the tracking can point at the same touch.
+      if (!contact || contact.t - this.lastHitAt < GAP_MS) continue;
+      this.lastHitAt = contact.t;
+      const touch = this.explain(contact, best.i);
+      if (touch) found.push(touch);
+    }
+    return found;
+  }
+
+  /** The real contact falls between two frames: where the path before and the path after meet. */
+  private contact(hit: Hit): Contact | null {
+    const s = this.samples;
+    const k = s.indexOf(hit.i);
+    if (k < 0) return null;
+    const g = hit.rolling ? 0 : GRAVITY;
+    let best: (Contact & { error: number }) | null = null;
+    // The first frame after the hit is this one or one of its neighbours.
+    for (const cut of [k - 1, k, k + 1, k + 2]) {
+      const a = s.slice(Math.max(0, cut - 3), cut).filter((p) => hit.i.t - p.t < 220);
+      const b = s.slice(cut, cut + 3).filter((p) => p.t - hit.i.t < 220);
+      if (a.length < 2 || b.length < 2) continue;
+      const path = (pts: Sample[]) => {
+        const v = speed(pts);
+        const x = pts.reduce((n, p) => n + p.x, 0) / pts.length;
+        const y = pts.reduce((n, p) => n + p.y, 0) / pts.length;
+        const sq = pts.reduce((n, p) => n + ((p.t - v.t) / 1000) ** 2, 0) / pts.length;
+        const at = (t: number) => {
+          const dt = (t - v.t) / 1000;
+          return { x: x + v.x * dt, y: y + v.y * dt + (g * (dt * dt - sq)) / 2, vx: v.x, vy: v.y + g * dt };
+        };
+        const error = pts.reduce((n, p) => n + Math.hypot(at(p.t).x - p.x, at(p.t).y - p.y), 0);
+        return { at, error };
+      };
+      const before = path(a);
+      const after = path(b);
+      const from = a[a.length - 1].t;
+      const to = b[0].t;
+      for (let i = 0; i <= 10; i++) {
+        const t = from + ((to - from) * i) / 10;
+        const p = before.at(t);
+        const q = after.at(t);
+        const error = before.error + after.error + Math.hypot(p.x - q.x, p.y - q.y);
+        if (!best || error < best.error) best = { t, x: (p.x + q.x) / 2, y: (p.y + q.y) / 2, before: { x: p.vx, y: p.vy }, after: { x: q.vx, y: q.vy }, error };
+      }
+    }
+    return best;
+  }
+
+  private explain(hit: Contact, near: Sample): Touch | null {
+    const { before, after } = hit;
+    const at: Sample = { ...near, t: hit.t, x: hit.x, y: hit.y };
+    const push = { x: after.x - before.x, y: after.y - before.y };
+    const force = Math.hypot(push.x, push.y) || 1;
+
+    let best: { part: Part; cost: number; point: Point } | null = null;
+    const body = this.bodies.reduce<(typeof this.bodies)[number] | null>((m, p) => (!m || Math.abs(p.t - at.t) < Math.abs(m.t - at.t) ? p : m), null);
+    for (const part of body && Math.abs(body.t - at.t) < 250 ? body.parts : []) {
+      const point = nearest(at, part);
+      const d = Math.hypot(at.x - point.x, at.y - point.y);
+      const gap = d - part.rad - at.r;
+      if (gap > REACH) continue;
+      // The ball leaves the way it was pushed, so the part should be on the other side of it.
+      const along = d > 0.04 ? ((at.x - point.x) * push.x + (at.y - point.y) * push.y) / (d * force) : 0;
+      const cost = (gap > 0 ? gap : -0.3 * gap) + 0.07 * (1 - along);
+      if (!best || cost < best.cost) best = { part, cost, point };
+    }
+
+    const height = this.height(at);
+    const onFloor = height !== null && height < 0.1;
+    const fell = before.y > 0.5;
+    // Off the floor a ball comes back slower than it fell and keeps its sideways speed. Stopping it dead takes a foot.
+    const bounce = onFloor && fell && after.y <= 0.3 && -after.y < before.y * 0.95 && Math.abs(push.x) < 1.2 && (!best || -after.y > before.y * 0.3);
+    if (bounce) {
+      this.endStreak();
+      return null;
+    }
+    if (!best) {
+      if (onFloor && fell) this.endStreak();
+      return null;
+    }
+    if (best.part.area === 'hand') {
+      this.endStreak();
+      return null;
+    }
+
+    const { area, side } = best.part;
+    const aerial = (height ?? 1) > 0.1 || after.y < -1.5;
+    const touch: Touch = { t: at.t, area, aerial };
+    if (side) touch.side = side;
+    if (area === 'foot') touch.surface = this.surface(at, best.point);
+    this.count(touch);
+    return touch;
+  }
+
+  private surface(ball: Sample, foot: Point): Surface {
+    const dx = ball.x - foot.x;
+    const dy = ball.y - foot.y;
+    if (dy > Math.max(0.04, Math.abs(dx))) return 'sole';
+    if (Math.abs(dx) > Math.abs(dy) * 0.9 && ball.midX !== null) return dx * (ball.midX - foot.x) > 0 ? 'inside' : 'outside';
+    return 'top';
+  }
+
+  private count(x: Touch) {
+    const st = this.stats;
+    this.last = x;
+    st.touches++;
+    if (x.side) st[x.side]++;
+    const place = placeOf(x);
+    st.places[place] = (st.places[place] ?? 0) + 1;
+    if (!x.aerial) return this.endStreak();
+    st.aerial++;
+    this.streak++;
+    st.bestStreak = Math.max(st.bestStreak, this.streak);
+    const foot = x.area === 'foot' ? (x.side ?? null) : null;
+    this.oneFoot = foot && foot === this.oneFoot.side ? { side: foot, n: this.oneFoot.n + 1 } : { side: foot, n: foot ? 1 : 0 };
+    st.bestOneFoot = Math.max(st.bestOneFoot, this.oneFoot.n);
+  }
+
+  private endStreak() {
+    this.streak = 0;
+    this.oneFoot = { side: null, n: 0 };
+  }
+}

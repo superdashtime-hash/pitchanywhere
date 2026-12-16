@@ -5,6 +5,7 @@ import { Platform, Pressable, Text, View } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 
 import { FadeIn, Pop, Pulse } from '@/components/anim';
+import { TouchMap } from '@/components/camera/TouchMap';
 import { WorkoutCamera } from '@/components/camera/WorkoutCamera';
 import { Ionicons } from '@/components/Icon';
 import { PitchDiagram } from '@/components/PitchDiagram';
@@ -18,7 +19,7 @@ import { useWorkout, type Phase, type WorkoutSnapshot } from '@/hooks/useWorkout
 import { unlockAudio } from '@/lib/feedback';
 import { enterFullscreen } from '@/lib/fullscreen';
 import type { AnalyzerSummary } from '@/lib/pose/analyzers';
-import { combineSets, trackingFor } from '@/lib/pose/workout';
+import { combineSets, followsBall, trackingFor } from '@/lib/pose/workout';
 import { badgeById, currentTier, earnedBadges, localDate } from '@/lib/progress';
 import { uid } from '@/lib/random';
 import { generateSession, planSeconds } from '@/lib/sessionGenerator';
@@ -89,7 +90,8 @@ export default function Train() {
       const before = earnedBadges(progress);
       const tierBefore = currentTier(progress).index;
       const reps = s.reps.reduce((a, b) => a + b, 0);
-      const log = logSession({ plan: activePlan, seconds, reps, drillIds });
+      const ball = combineSets(sets.map((x) => x.summary)).ball;
+      const log = logSession({ plan: activePlan, seconds, reps, drillIds, ball });
       const after: ProgressState = { ...progress, sessions: [...progress.sessions, log] };
       const newBadges = [...earnedBadges(after)].filter((b) => !before.has(b));
       const tierAfter = currentTier(after).index;
@@ -264,6 +266,13 @@ export default function Train() {
                     </View>
                   );
                 })}
+              </Card>
+            )}
+
+            {summary.log.ball && (
+              <Card className="gap-3">
+                <Text className="text-base font-bold text-white">Your touches</Text>
+                <TouchMap stats={summary.log.ball} />
               </Card>
             )}
 
@@ -449,7 +458,7 @@ export default function Train() {
         <View className="gap-2">
           <Button label="Start with camera" icon="videocam" onPress={openCamera} />
           <Text className="text-center text-xs leading-4 text-ink-soft">
-            Prop your phone 2–3 m away, facing you. {counted > 0 ? `The camera counts your reps in ${counted} of ${activePlan.blocks.length} drill${activePlan.blocks.length === 1 ? '' : 's'}.${counted < activePlan.blocks.length ? ' It can’t see the ball, so add the others yourself during the rests.' : ''}` : 'The camera can’t see the ball, so add your own reps during the rests.'} Video never leaves this device.
+            Prop your phone 2–3 m away, facing you. {counted > 0 ? `The camera counts your reps in ${counted} of ${activePlan.blocks.length} drill${activePlan.blocks.length === 1 ? '' : 's'}. ` : ''}{activePlan.blocks.some((b) => followsBall(trackingFor(b.drillId).kind)) ? 'It also follows the ball and maps your touches. ' : ''}{counted < activePlan.blocks.length ? 'Add other reps yourself during the rests. ' : ''}Video never leaves this device.
           </Text>
         </View>
       )}

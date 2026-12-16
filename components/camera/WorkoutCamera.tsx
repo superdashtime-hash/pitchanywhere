@@ -6,12 +6,13 @@ import { COLORS } from '@/constants/options';
 import { DRILL_MAP } from '@/data/drills';
 import type { useWorkout } from '@/hooks/useWorkout';
 import type { AnalyzerSummary, FrameResult } from '@/lib/pose/analyzers';
-import { trackingFor } from '@/lib/pose/workout';
+import { followsBall, trackingFor } from '@/lib/pose/workout';
 import type { SessionPlan } from '@/lib/types';
 import { say } from '@/lib/voice';
 
 import { LiveCamera } from './LiveCamera';
-import { BarButton, CameraError, CameraLoading, CameraModal, CueBar, FullscreenButton, RoundButton, SeenLine, Tile, WALK_BACK_MS } from './parts';
+import { BallSeenLine, BarButton, CameraError, CameraLoading, CameraModal, CueBar, FullscreenButton, RoundButton, SeenLine, Tile, TouchStrip, WALK_BACK_MS } from './parts';
+import type { BallStatus } from './types';
 
 /** A whole workout in front of the camera. */
 export function WorkoutCamera({
@@ -32,6 +33,7 @@ export function WorkoutCamera({
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [error, setError] = useState('');
   const [seen, setSeen] = useState(false);
+  const [ball, setBall] = useState<BallStatus>('off');
   const [live, setLive] = useState<{ key: string; frame: FrameResult } | null>(null);
   const spoken = useRef({ id: '', at: 0 });
   const { height } = useWindowDimensions();
@@ -93,6 +95,7 @@ export function WorkoutCamera({
             if (countsReps) w.addRep(n);
           }}
           onSeen={setSeen}
+          onBall={setBall}
           onFrame={onFrame}
         />
 
@@ -101,13 +104,14 @@ export function WorkoutCamera({
         ) : working ? (
           <View pointerEvents="none" className="absolute inset-x-3 top-3 gap-2">
             <View className="flex-row items-start justify-between">
-              {countsReps ? <Tile value={reps} label={drill.repLabel} /> : <View />}
+              {countsReps ? <Tile value={reps} label={drill.repLabel} /> : followsBall(kind) ? <Tile value={frame?.ball?.touches ?? 0} label="touches" /> : <View />}
               <Tile value={formatSeconds(secs)} label={`Set ${state.setIdx + 1} of ${block.sets}`} color={secs <= 3 ? COLORS.amber : COLORS.white} />
             </View>
             <CueBar title={drill.name} cue={frame?.cue} fallback={focus} />
+            {followsBall(kind) && frame?.ball && <TouchStrip ball={frame.ball} juggling={kind === 'juggling'} />}
           </View>
         ) : (
-          <View className="absolute inset-0 items-center justify-center gap-2 bg-ink/70 px-5">
+          <View pointerEvents="box-none" className="absolute inset-0 items-center justify-center gap-2 bg-ink/50 px-5">
             <Text className="text-xl font-black tracking-[4px] text-amber">{state.phase === 'rest' ? 'REST' : nextDrill ? 'NEXT UP' : 'GET SET'}</Text>
             <Text className={`${height >= 500 ? 'text-9xl' : 'text-6xl'} font-black text-white`} style={{ fontVariant: ['tabular-nums'] }}>
               {secs}
@@ -117,6 +121,7 @@ export function WorkoutCamera({
               {nextDrill?.substitutionTip ?? (state.phase === 'rest' ? drill.cues[(state.setIdx + 1) % drill.cues.length] : focus)}
             </Text>
             <SeenLine seen={seen} />
+            <BallSeenLine ball={ball} />
             {resting && (
               <View className="mt-2 flex-row items-center gap-3">
                 <RoundButton icon="remove" label="Remove one rep" onPress={() => w.addRep(-1)} />

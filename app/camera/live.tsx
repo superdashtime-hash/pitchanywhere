@@ -35,6 +35,7 @@ export default function EmbeddedCamera() {
           onStatus={(status, message) => post({ event: 'status', status, message })}
           onReps={(count) => post({ event: 'reps', count })}
           onSeen={(seen) => post({ event: 'seen', seen })}
+          onBall={(ball) => post({ event: 'ball', ball })}
           onFrame={(frame, summary, setKey) => post({ event: 'frame', frame, summary, setKey })}
         />
       )}

@@ -1,5 +1,5 @@
-/** Web only: the camera stream, the MediaPipe pose model and the skeleton drawing. */
-import { POSE_MODEL_URLS, VISION_BUNDLE_URL, WASM_URL } from '@/components/camera/types';
+/** Web only: the camera stream, the MediaPipe models and the drawing on top of the picture. */
+import { OBJECT_MODEL_URL, POSE_MODEL_URLS, VISION_BUNDLE_URL, WASM_URL } from '@/components/camera/types';
 import { COLORS } from '@/constants/options';
 import { SKELETON, type Landmark } from '@/lib/pose/geometry';
 
@@ -25,11 +25,46 @@ function knownSlow(): boolean {
   }
 }
 
-async function create(): Promise<Landmarker> {
+async function loadVision() {
   // Loaded from the CDN at runtime: keeps it out of the app bundle (Metro can't bundle it anyway).
   const importUrl = new Function('u', 'return import(u)') as (u: string) => Promise<typeof import('@mediapipe/tasks-vision')>;
   const vision = await importUrl(VISION_BUNDLE_URL);
-  const fileset = await vision.FilesetResolver.forVisionTasks(WASM_URL);
+  return { vision, fileset: await vision.FilesetResolver.forVisionTasks(WASM_URL) };
+}
+
+export interface BallDetector {
+  detectForVideo: (
+    image: HTMLCanvasElement,
+    t: number,
+  ) => { detections: { boundingBox?: { originX: number; originY: number; width: number; height: number }; categories: { score: number; categoryName: string }[] }[] };
+}
+
+let ballPromise: Promise<BallDetector> | null = null;
+
+/** The object detector, kept for the whole page like the pose model. Only loaded for drills with a ball. */
+export function createBallDetector(): Promise<BallDetector> {
+  if (!ballPromise) {
+    ballPromise = (async () => {
+      const { vision, fileset } = await loadVision();
+      const build = (delegate: 'GPU' | 'CPU') =>
+        vision.ObjectDetector.createFromOptions(fileset, {
+          baseOptions: { modelAssetPath: OBJECT_MODEL_URL, delegate },
+          runningMode: 'VIDEO',
+          maxResults: 4,
+          scoreThreshold: 0.2,
+          categoryAllowlist: ['sports ball', 'orange', 'apple'],
+        });
+      return (await build('GPU').catch(() => build('CPU'))) as unknown as BallDetector;
+    })();
+    ballPromise.catch(() => {
+      ballPromise = null;
+    });
+  }
+  return ballPromise;
+}
+
+async function create(): Promise<Landmarker> {
+  const { vision, fileset } = await loadVision();
   const make = async (model: Model): Promise<RawLandmarker> => {
     const build = (delegate: 'GPU' | 'CPU') =>
       vision.PoseLandmarker.createFromOptions(fileset, {
@@ -136,5 +171,43 @@ export function drawSkeleton(ctx: CanvasRenderingContext2D, lm: Landmark[] | und
     ctx.beginPath();
     ctx.arc(p.x * w, p.y * h, Math.max(4, w / 120), 0, Math.PI * 2);
     ctx.fill();
+  }
+}
+
+const AREA_COLORS: Record<string, string> = { foot: COLORS.pitch, shin: COLORS.sky, knee: COLORS.sky, thigh: COLORS.amber, chest: COLORS.rose, shoulder: COLORS.rose, head: '#c084fc' };
+
+/** Ring around the ball, the path it took and a burst where it was just touched. Positions in picture heights. */
+export function drawBall(ctx: CanvasRenderingContext2D, h: number, trail: { t: number; x: number; y: number; r: number }[], bursts: { t: number; x: number; y: number; area: string }[], t: number, seen: boolean) {
+  ctx.lineCap = 'round';
+  for (let i = 1; i < trail.length; i++) {
+    const a = trail[i - 1];
+    const b = trail[i];
+    if (b.t - a.t > 200) continue;
+    ctx.globalAlpha = Math.max(0, 1 - (t - b.t) / 700);
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = Math.max(2, b.r * h * 0.5);
+    ctx.beginPath();
+    ctx.moveTo(a.x * h, a.y * h);
+    ctx.lineTo(b.x * h, b.y * h);
+    ctx.stroke();
+  }
+  for (const b of bursts) {
+    const age = (t - b.t) / 900;
+    if (age < 0 || age > 1) continue;
+    ctx.globalAlpha = 1 - age;
+    ctx.strokeStyle = AREA_COLORS[b.area] ?? '#fff';
+    ctx.lineWidth = Math.max(4, h / 90);
+    ctx.beginPath();
+    ctx.arc(b.x * h, b.y * h, h * (0.03 + age * 0.07), 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+  const ball = trail[trail.length - 1];
+  if (ball && seen) {
+    ctx.strokeStyle = COLORS.amber;
+    ctx.lineWidth = Math.max(3, h / 130);
+    ctx.beginPath();
+    ctx.arc(ball.x * h, ball.y * h, ball.r * h * 1.25, 0, Math.PI * 2);
+    ctx.stroke();
   }
 }

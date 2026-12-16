@@ -37,6 +37,7 @@ export function LiveCamera(props: LiveCameraProps) {
     else if (msg.event === 'status') p.onStatus(msg.status, msg.message);
     else if (msg.event === 'reps') p.onReps(msg.count);
     else if (msg.event === 'seen') p.onSeen(msg.seen);
+    else if (msg.event === 'ball') p.onBall?.(msg.ball);
     else if (msg.event === 'frame') p.onFrame(msg.frame, msg.summary, msg.setKey);
   };
 

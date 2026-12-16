@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
+import type { BallStats } from '@/lib/ball/touches';
 import { DRILL_MAP } from '@/data/drills';
 import { computeStreaks, EMPTY_PROGRESS, localDate, sessionXp } from '@/lib/progress';
 import { uid } from '@/lib/random';
@@ -47,6 +48,8 @@ export interface CompletedSessionInput {
   seconds: number;
   reps: number;
   drillIds: string[];
+  /** Touches the camera saw. */
+  ball?: BallStats;
 }
 
 interface AppState {
@@ -194,7 +197,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   );
 
   const logSession = useCallback(
-    ({ plan, seconds, reps, drillIds }: CompletedSessionInput): SessionLog => {
+    ({ plan, seconds, reps, drillIds, ball }: CompletedSessionInput): SessionLog => {
       const p = progressRef.current;
       const date = localDate();
       const streakAfter = computeStreaks([...p.sessions, { date } as SessionLog], date).current;
@@ -211,6 +214,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         xp: sessionXp(seconds, drillIds, reps, streakAfter),
         usedSoftBall: eq.includes('soft') && !eq.includes('ball'),
         usedWall: drillIds.some((id) => DRILL_MAP[id]?.needs.wall),
+        ...(ball && ball.touches > 0 ? { ball } : {}),
       };
       commitProgress({ ...p, sessions: [...p.sessions, log] });
       // Tick off the trainer program day this session belonged to.

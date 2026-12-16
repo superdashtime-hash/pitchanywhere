@@ -20,9 +20,9 @@ export const ASSESSMENT_CHECKS: { id: AnalyzerKind; seconds: number }[] = [
   { id: 'plank', seconds: 30 },
 ];
 
-/** Ball skills the camera can't score, so the player enters them. Empty without a ball. */
+/** Ball skills. The camera can measure juggling; the player can always enter or correct the score. Empty without a ball. */
 export function ballSkillTests(a: Pick<Assessment, 'space' | 'equipment'>): SkillTest[] {
-  return testsFor(4, a).filter((t) => testTracking(t.id).kind === 'movement');
+  return testsFor(4, a).filter((t) => !CAMERA_MAP[testTracking(t.id).kind]);
 }
 
 export interface AssessmentReport {

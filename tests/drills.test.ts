@@ -42,8 +42,10 @@ test('camera checks, advice and drills all point at things that exist', () => {
   }
   assert.deepEqual([...ASSESSMENT_CHECKS.map((c) => c.id)].sort(), CAMERA_EXERCISES.map((e) => e.id).sort());
   for (const t of [...DRILLS.map((d) => trackingFor(d.id)), ...SKILL_TESTS.map((t) => testTracking(t.id)), ...TIERS.flatMap((t) => t.challenges).map((c) => challengeTracking(c.id))]) {
-    assert.ok(t.kind === 'movement' || CAMERA_MAP[t.kind], t.kind);
+    assert.ok(['movement', 'juggling', 'touches'].includes(t.kind) || CAMERA_MAP[t.kind], t.kind);
   }
+  assert.equal(trackingFor('bottle-slalom').kind, 'touches');
+  assert.equal(trackingFor('line-hops').kind, 'movement');
   assert.ok(DRILLS.filter((d) => trackingFor(d.id).countsReps).length >= 8);
 });
 

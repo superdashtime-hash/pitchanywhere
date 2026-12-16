@@ -10,6 +10,8 @@ import { CAMERA_MAP, ISSUE_ADVICE } from '@/data/cameraExercises';
 import { AccountButton } from '@/components/AccountButton';
 import { AssessmentCard } from '@/components/camera/AssessmentCard';
 import { CameraRun, type RunResult } from '@/components/camera/CameraRun';
+import { TouchMap } from '@/components/camera/TouchMap';
+import { addStats } from '@/lib/ball/touches';
 import { unlockAudio } from '@/lib/feedback';
 import { enterFullscreen } from '@/lib/fullscreen';
 import { challengeTracking } from '@/lib/pose/workout';
@@ -28,14 +30,21 @@ export default function Progress() {
 
   const onAttempt = (c: Challenge) => ([result]: RunResult[]) => {
     setAttempt(null);
-    const { goal } = challengeTracking(c.id);
+    const { goal, inARow } = challengeTracking(c.id);
     if (!goal) return setOutcome({ id: c.id, text: 'Did you do it?', ask: true });
+    if (inARow) {
+      const best = result?.summary.ball?.bestStreak ?? 0;
+      if (best >= goal) completeChallenge(c.id);
+      // Small or soft balls are easy to lose sight of, so the player has the last word.
+      return setOutcome(best >= goal ? { id: c.id, text: `${best} in a row. Challenge done!`, ask: false } : { id: c.id, text: `The camera saw ${best} of ${goal} in a row. Did you do it?`, ask: true });
+    }
     const reps = result?.summary.reps ?? 0;
     if (reps >= goal) completeChallenge(c.id);
     setOutcome({ id: c.id, text: reps >= goal ? `${reps} in ${result.seconds} seconds. Challenge done!` : `The camera counted ${reps} of ${goal}. Go again!`, ask: false });
   };
 
   const t = useMemo(() => totals(progress), [progress]);
+  const touches = useMemo(() => addStats(progress.sessions.map((s) => s.ball)), [progress.sessions]);
   const streaks = useMemo(() => computeStreaks(progress.sessions), [progress.sessions]);
   const tierInfo = useMemo(() => currentTier(progress), [progress]);
   const badges = useMemo(() => earnedBadges(progress), [progress]);
@@ -95,6 +104,13 @@ export default function Progress() {
           })}
         </View>
       </Card>
+
+      {touches.touches > 0 && (
+        <Card className="gap-3">
+          <SectionTitle right={<Text className="text-xs text-ink-soft">All workouts</Text>}>Your touches</SectionTitle>
+          <TouchMap stats={touches} />
+        </Card>
+      )}
 
       <Card className="gap-3">
         <SectionTitle right={<Text className="text-xs text-ink-soft">Lv 0–5</Text>}>Your skills</SectionTitle>

@@ -1,0 +1,157 @@
+/**
+ * Learns which colours belong to the ball and which to whatever is behind it, then finds the ball by colour.
+ * It runs on every frame and copes with motion blur, where the object detector is slower and often misses.
+ */
+export interface Pixels {
+  data: Uint8ClampedArray;
+  width: number;
+  height: number;
+}
+
+const BINS = 8;
+const bin = (d: Uint8ClampedArray, i: number) => (d[i] >> 5) * BINS * BINS + (d[i + 1] >> 5) * BINS + (d[i + 2] >> 5);
+
+export class BallColor {
+  private ball = new Float32Array(BINS ** 3);
+  private around = new Float32Array(BINS ** 3);
+  /** 0..1: how well colour alone tells the ball from its surroundings. Low for a white ball on a white wall. */
+  contrast = 0;
+
+  get usable() {
+    return this.contrast > 0.35;
+  }
+
+  /** Learn from a ball at (cx, cy) with radius r, in pixels. `weight` 1 forgets everything learned before. */
+  learn(img: Pixels, cx: number, cy: number, r: number, weight = 0.15) {
+    const ball = new Float32Array(BINS ** 3);
+    const around = new Float32Array(BINS ** 3);
+    let nBall = 0;
+    let nAround = 0;
+    const out = Math.max(r * 3, r + 4);
+    for (let y = Math.max(0, Math.floor(cy - out)); y <= Math.min(img.height - 1, cy + out); y++) {
+      for (let x = Math.max(0, Math.floor(cx - out)); x <= Math.min(img.width - 1, cx + out); x++) {
+        const d = Math.hypot(x - cx, y - cy);
+        const b = bin(img.data, (y * img.width + x) * 4);
+        if (d <= r * 0.85) {
+          ball[b]++;
+          nBall++;
+        } else if (d >= r * 1.4 && d <= out) {
+          around[b]++;
+          nAround++;
+        }
+      }
+    }
+    if (nBall < 8 || nAround < 8) return;
+    const w = this.contrast === 0 ? 1 : weight;
+    for (let i = 0; i < ball.length; i++) {
+      this.ball[i] += (ball[i] / nBall - this.ball[i]) * w;
+      this.around[i] += (around[i] / nAround - this.around[i]) * w;
+    }
+    let inside = 0;
+    let outside = 0;
+    for (let i = 0; i < ball.length; i++) {
+      inside += (ball[i] / nBall) * this.likeness(i);
+      outside += (around[i] / nAround) * this.likeness(i);
+    }
+    this.contrast = Math.max(0, inside - outside);
+  }
+
+  private likeness(b: number) {
+    // Colours never seen before count as background.
+    return this.ball[b] / (this.ball[b] + this.around[b] + 0.004);
+  }
+
+  /** The most ball-like spot of radius r. `near` prefers spots close to where the ball should be. */
+  find(img: Pixels, r: number, near?: { x: number; y: number; reach: number }): { x: number; y: number; score: number } | null {
+    const { width: w, height: h } = img;
+    const sum = new Float32Array((w + 1) * (h + 1));
+    for (let y = 0; y < h; y++) {
+      let row = 0;
+      for (let x = 0; x < w; x++) {
+        row += this.likeness(bin(img.data, (y * w + x) * 4));
+        sum[(y + 1) * (w + 1) + x + 1] = sum[y * (w + 1) + x + 1] + row;
+      }
+    }
+    /** Average likeness in a square, plus its total and area. Parts outside the picture are left out. */
+    const square = (cx: number, cy: number, half: number) => {
+      const x0 = Math.max(0, Math.round(cx - half));
+      const y0 = Math.max(0, Math.round(cy - half));
+      const x1 = Math.min(w, Math.round(cx + half) + 1);
+      const y1 = Math.min(h, Math.round(cy + half) + 1);
+      const total = sum[y1 * (w + 1) + x1] - sum[y0 * (w + 1) + x1] - sum[y1 * (w + 1) + x0] + sum[y0 * (w + 1) + x0];
+      return { total, area: Math.max(1, (x1 - x0) * (y1 - y0)) };
+    };
+    const step = r > 10 ? 2 : 1;
+    let best: { x: number; y: number; score: number } | null = null;
+    let bestValue = 0.3;
+    for (let y = 0; y < h; y += step) {
+      for (let x = 0; x < w; x += step) {
+        const d = near ? Math.hypot(x - near.x, y - near.y) / near.reach : 0;
+        if (d > 1) continue;
+        const inner = square(x, y, r * 0.7);
+        const score = inner.total / inner.area;
+        if (score < 0.4) continue;
+        // A ball ends where it ends: something bigger in the same colour (a shirt, a wall) is not it.
+        const outer = square(x, y, r * 1.7);
+        const ring = (outer.total - inner.total) / Math.max(1, outer.area - inner.area);
+        const value = score - ring - 0.15 * d;
+        if (value > bestValue) {
+          bestValue = value;
+          best = { x, y, score: Math.min(1, score - ring * 0.5) };
+        }
+      }
+    }
+    if (!best) return null;
+    // Centre of mass, for better than whole-pixel accuracy. Smooth positions make touches stand out.
+    let cx = best.x;
+    let cy = best.y;
+    for (let pass = 0; pass < 2; pass++) {
+      let sx = 0;
+      let sy = 0;
+      let n = 0;
+      const reach = r * 1.3;
+      for (let y = Math.max(0, Math.ceil(cy - reach)); y <= Math.min(h - 1, cy + reach); y++) {
+        for (let x = Math.max(0, Math.ceil(cx - reach)); x <= Math.min(w - 1, cx + reach); x++) {
+          if (Math.hypot(x - cx, y - cy) > reach) continue;
+          const v = this.likeness(bin(img.data, (y * w + x) * 4));
+          if (v < 0.5) continue;
+          sx += x * v;
+          sy += y * v;
+          n += v;
+        }
+      }
+      if (n === 0) return null;
+      cx = sx / n;
+      cy = sy / n;
+    }
+    return { x: cx, y: cy, score: best.score };
+  }
+
+  /** Learn a ball the player tapped on. Returns its radius in pixels, found by growing until the colour runs out. */
+  teach(img: Pixels, cx: number, cy: number, start: number): number {
+    let r = start;
+    for (let i = 0; i < 3; i++) {
+      this.contrast = 0;
+      this.learn(img, cx, cy, r, 1);
+      let grown = r;
+      while (grown < img.height / 4 && this.ring(img, cx, cy, grown) > 0.5) grown += 1;
+      while (grown > 3 && this.ring(img, cx, cy, grown) < 0.35) grown -= 1;
+      if (Math.abs(grown - r) < 1) break;
+      r = grown;
+    }
+    return r;
+  }
+
+  private ring(img: Pixels, cx: number, cy: number, r: number) {
+    let n = 0;
+    let total = 0;
+    for (let a = 0; a < 24; a++) {
+      const x = Math.round(cx + Math.cos((a / 12) * Math.PI) * r);
+      const y = Math.round(cy + Math.sin((a / 12) * Math.PI) * r);
+      if (x < 0 || y < 0 || x >= img.width || y >= img.height) continue;
+      total += this.likeness(bin(img.data, (y * img.width + x) * 4));
+      n++;
+    }
+    return n ? total / n : 0;
+  }
+}

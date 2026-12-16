@@ -1,3 +1,6 @@
+import { BallAnalyzer, type BallLive } from '@/lib/ball/analyzer';
+import type { BallStats } from '@/lib/ball/touches';
+import type { BallFix } from '@/lib/ball/tracker';
 import { angle3, bodyVisible, dist2, L, mid, visibleSide, Window, type Landmark, type PoseFrame } from '@/lib/pose/geometry';
 import type { TrackKind } from '@/lib/pose/workout';
 
@@ -19,6 +22,14 @@ export interface FrameResult {
   repEvent: boolean;
   /** Length of the current hold (balance, plank); 0 when not holding. */
   holdMs?: number;
+  /** Only when following the ball. */
+  ball?: BallLive;
+}
+
+/** Where the ball is in this frame (null = not seen), with the camera's own clock in ms. */
+export interface BallInput {
+  t: number;
+  fix: BallFix | null;
 }
 
 export interface AnalyzerSummary {
@@ -29,10 +40,12 @@ export interface AnalyzerSummary {
   issues: { id: string; count: number }[];
   /** Longest hold (balance, plank). */
   bestHoldMs?: number;
+  /** Only when following the ball. */
+  ball?: BallStats;
 }
 
 export interface Analyzer {
-  update(frame: PoseFrame | null, tMs: number): FrameResult;
+  update(frame: PoseFrame | null, tMs: number, ball?: BallInput): FrameResult;
   summary(): AnalyzerSummary;
 }
 
@@ -637,6 +650,9 @@ export function createAnalyzer(kind: TrackKind, aspect = 1): Analyzer {
       return new JumpLandingAnalyzer(aspect);
     case 'plank':
       return new PlankAnalyzer(aspect);
+    case 'juggling':
+    case 'touches':
+      return new BallAnalyzer(kind, aspect, new MovementAnalyzer(aspect));
     case 'movement':
       return new MovementAnalyzer(aspect);
   }
