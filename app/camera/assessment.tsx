@@ -24,8 +24,8 @@ const STEPS: RunStep[] = ASSESSMENT_CHECKS.map(({ id, seconds }) => {
   return { id, title: e.name, how: e.brief, kind: id, countsReps: id !== 'plank', repLabel: e.repLabel, seconds };
 });
 
-/** Less than this in view is too little to judge. */
-const MIN_TRACKED_MS = 5000;
+/** Too little in view, or nothing counted, is not a score of zero: the camera may simply have missed it. */
+const scored = (r: RunResult) => r.summary.trackedMs >= 5000 && r.summary.score > 0;
 
 const scoreColor = (s: number) => (s >= 70 ? COLORS.pitch : s >= 50 ? COLORS.amber : COLORS.rose);
 
@@ -60,7 +60,7 @@ export default function FullAssessment() {
   const onCameraDone = (results: RunResult[]) => {
     const assessmentId = uid('assess');
     pending.current = results
-      .filter((r) => r.summary.trackedMs >= MIN_TRACKED_MS)
+      .filter(scored)
       .map((r) => ({
         id: uid('form'),
         exerciseId: r.stepId,
@@ -108,7 +108,7 @@ export default function FullAssessment() {
       {stage === 'camera' && <CameraRun steps={STEPS} onDone={onCameraDone} onClose={() => setStage((s) => (s === 'camera' ? 'home' : s))} />}
       {problem && (
         <Card className="border-amber">
-          <Text className="text-sm leading-5 text-white">The camera couldn’t see you long enough to score anything. Make sure your head and feet are in the picture and the light is good, then try again.</Text>
+          <Text className="text-sm leading-5 text-white">The camera couldn’t score anything this time, so nothing was saved. Make sure your head and feet are in the picture and the light is good, then try again.</Text>
         </Card>
       )}
       {ready && last ? (
@@ -166,10 +166,10 @@ function Report({ report, previous, onTrain }: { report: AssessmentReport; previ
         </Text>
         <Text className="text-base font-bold text-white">{rating(report.overall)}</Text>
         {diff !== null && <Text className="text-xs text-ink-soft">{diff === 0 ? 'Same as last time' : `${diff > 0 ? '+' : '−'}${Math.abs(diff)} since ${previous!.date}`}</Text>}
-        <Text className="text-center text-xs text-ink-soft">Strongest: {CAMERA_MAP[best.exerciseId].area}</Text>
+        {report.checks.length > 1 && <Text className="text-center text-xs text-ink-soft">Strongest: {CAMERA_MAP[best.exerciseId].area}</Text>}
         {report.checks.length < ASSESSMENT_CHECKS.length && (
           <Text className="text-center text-xs text-amber">
-            Based on {report.checks.length} of {ASSESSMENT_CHECKS.length} checks. The others were skipped or the camera couldn’t see you.
+            Based on {report.checks.length} of {ASSESSMENT_CHECKS.length} checks. The others were skipped, or the camera couldn’t count any clean reps.
           </Text>
         )}
       </Card>

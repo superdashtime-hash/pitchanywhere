@@ -96,7 +96,7 @@ export default function Train() {
       const forms = activePlan.blocks.flatMap((b, i) => {
         const { kind, countsReps } = trackingFor(b.drillId);
         const result = combineSets(sets.filter((x) => x.blockIdx === i).map((x) => x.summary));
-        if (!CAMERA_MAP[kind] || result.trackedMs < 5000) return [];
+        if (!CAMERA_MAP[kind] || result.trackedMs < 5000 || result.score === 0) return [];
         // The same movement as a camera form check, so it counts as one.
         if (countsReps) {
           const day = trainer.regimen?.days.find((d) => d.id === activePlan.regimenDayId);
@@ -449,7 +449,7 @@ export default function Train() {
         <View className="gap-2">
           <Button label="Start with camera" icon="videocam" onPress={openCamera} />
           <Text className="text-center text-xs leading-4 text-ink-soft">
-            Prop your phone 2–3 m away, facing you. {counted > 0 ? `The camera counts your reps in ${counted} of ${activePlan.blocks.length} drill${activePlan.blocks.length === 1 ? '' : 's'}.` : 'The camera can’t see the ball, so add your own reps during the rests.'} Video never leaves this device.
+            Prop your phone 2–3 m away, facing you. {counted > 0 ? `The camera counts your reps in ${counted} of ${activePlan.blocks.length} drill${activePlan.blocks.length === 1 ? '' : 's'}.${counted < activePlan.blocks.length ? ' It can’t see the ball, so add the others yourself during the rests.' : ''}` : 'The camera can’t see the ball, so add your own reps during the rests.'} Video never leaves this device.
           </Text>
         </View>
       )}
