@@ -1,0 +1,196 @@
+import { useEffect, useRef, useState } from 'react';
+import { Text, useWindowDimensions, View } from 'react-native';
+
+import { Button, formatSeconds } from '@/components/ui';
+import { COLORS } from '@/constants/options';
+import { cue as beep } from '@/lib/feedback';
+import type { AnalyzerSummary, FrameResult } from '@/lib/pose/analyzers';
+import type { Tracking } from '@/lib/pose/workout';
+import { say } from '@/lib/voice';
+
+import { LiveCamera } from './LiveCamera';
+import { BarButton, CameraError, CameraLoading, CameraModal, CueBar, FullscreenButton, SeenLine, Tile, WALK_BACK_MS } from './parts';
+
+export interface RunStep extends Tracking {
+  id: string;
+  title: string;
+  how: string;
+  repLabel: string;
+  /** null = no time limit, the player taps Done. */
+  seconds: number | null;
+  /** Stop by itself when a hold (balance, plank) ends. */
+  untilDrop?: boolean;
+  /** Stop by itself at this many reps. */
+  goal?: number;
+}
+
+export interface RunResult {
+  stepId: string;
+  summary: AnalyzerSummary;
+  seconds: number;
+}
+
+const NOTHING: AnalyzerSummary = { reps: 0, score: 0, trackedMs: 0, issues: [] };
+
+/** One or more timed camera exercises in a row: get set, go, next. Used by skill tests, challenges and the full assessment. */
+export function CameraRun({ steps, onDone, onClose }: { steps: RunStep[]; onDone: (results: RunResult[]) => void; onClose: () => void }) {
+  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [error, setError] = useState('');
+  const [seen, setSeen] = useState(false);
+  const [idx, setIdx] = useState(0);
+  const [phase, setPhase] = useState<'get-set' | 'live'>('get-set');
+  const [elapsed, setElapsed] = useState(0);
+  const [paused, setPaused] = useState(false);
+  const [live, setLive] = useState<{ key: string; frame: FrameResult } | null>(null);
+  const { height } = useWindowDimensions();
+
+  // The clock runs outside React so finishing a step happens exactly once.
+  const clock = useRef({ elapsed: 0, last: 0 });
+  const summary = useRef<{ key: string; value: AnalyzerSummary }>({ key: '', value: NOTHING });
+  const results = useRef<RunResult[]>([]);
+  const finished = useRef(false);
+  const lastFix = useRef('');
+
+  const step = steps[idx];
+  const key = `${idx}-${step.id}`;
+  const running = status === 'ready' && !paused;
+
+  const restartClock = () => {
+    clock.current = { elapsed: 0, last: Date.now() };
+    setElapsed(0);
+  };
+
+  const finishStep = (skipped = false) => {
+    if (finished.current) return;
+    beep('done');
+    if (!skipped) {
+      const value = summary.current.key === key ? summary.current.value : NOTHING;
+      results.current.push({ stepId: step.id, summary: value, seconds: Math.round(clock.current.elapsed / 1000) });
+    }
+    if (idx === steps.length - 1) {
+      finished.current = true;
+      onDone(results.current);
+      return;
+    }
+    const next = steps[idx + 1];
+    say(`Next: ${next.title}. ${next.how}`);
+    setIdx(idx + 1);
+    setPhase('get-set');
+    restartClock();
+  };
+
+  const tick = useRef(() => {});
+  tick.current = () => {
+    const c = clock.current;
+    const now = Date.now();
+    const before = c.elapsed;
+    c.elapsed += now - c.last;
+    c.last = now;
+    setElapsed(c.elapsed);
+    const total = phase === 'get-set' ? WALK_BACK_MS : step.seconds === null ? Infinity : step.seconds * 1000;
+    const left = Math.ceil((total - c.elapsed) / 1000);
+    if (left < Math.ceil((total - before) / 1000) && left >= 1 && left <= 3) beep('tick');
+    if (c.elapsed < total) return;
+    if (phase === 'get-set') {
+      beep('go');
+      say('Go!');
+      setPhase('live');
+      restartClock();
+    } else finishStep();
+  };
+
+  useEffect(() => {
+    if (!running) return;
+    clock.current.last = Date.now();
+    const id = setInterval(() => tick.current(), 100);
+    return () => clearInterval(id);
+  }, [running]);
+
+  if (status === 'error') {
+    return (
+      <CameraModal onClose={onClose}>
+        <CameraError message={error} onBack={onClose} />
+      </CameraModal>
+    );
+  }
+
+  const isLive = phase === 'live';
+  const frame = isLive && live?.key === key ? live.frame : null;
+  const holds = step.kind === 'plank' || step.kind === 'single-leg-balance';
+  const shown = step.seconds === null ? Math.floor(elapsed / 1000) : Math.max(0, Math.ceil(step.seconds - elapsed / 1000));
+
+  const onFrame = (f: FrameResult, value: AnalyzerSummary, k: string) => {
+    if (k !== key || phase !== 'live') return;
+    summary.current = { key: k, value };
+    setLive({ key: k, frame: f });
+    const fix = f.cue?.kind === 'fix' ? f.cue : null;
+    if (fix && fix.id !== lastFix.current) say(fix.text);
+    lastFix.current = fix?.id ?? '';
+    if (step.goal && value.reps >= step.goal) finishStep();
+    else if (step.untilDrop && (value.bestHoldMs ?? 0) >= 2000 && f.holdMs === 0) finishStep();
+  };
+
+  return (
+    <CameraModal onClose={onClose}>
+      <View className="flex-1 overflow-hidden">
+        <LiveCamera
+          kind={step.kind}
+          setKey={key}
+          active={isLive && running}
+          onStatus={(s, message) => {
+            setStatus(s);
+            if (s === 'error') setError(message ?? 'The camera couldn’t start.');
+            else {
+              restartClock();
+              say(`${step.title}. ${step.how}`);
+            }
+          }}
+          onReps={() => {
+            if (step.countsReps) beep('rep');
+          }}
+          onSeen={setSeen}
+          onFrame={onFrame}
+        />
+        {status === 'loading' ? (
+          <CameraLoading />
+        ) : isLive ? (
+          <View pointerEvents="none" className="absolute inset-x-3 top-3 gap-2">
+            <View className="flex-row items-start justify-between">
+              {step.countsReps ? (
+                <Tile value={frame?.reps ?? 0} label={step.goal ? `of ${step.goal} ${step.repLabel}` : step.repLabel} />
+              ) : holds ? (
+                <Tile value={`${Math.floor((frame?.holdMs ?? 0) / 1000)}s`} label="hold" />
+              ) : (
+                <View />
+              )}
+              <Tile value={formatSeconds(shown)} label={step.seconds === null ? 'time' : 'left'} color={step.seconds !== null && shown <= 3 ? COLORS.amber : COLORS.white} />
+            </View>
+            <CueBar title={step.title} cue={frame?.cue} fallback={step.how} />
+          </View>
+        ) : (
+          <View className="absolute inset-0 items-center justify-center gap-2 bg-ink/70 px-5">
+            <Text className="text-lg font-black tracking-[4px] text-amber">{steps.length > 1 ? `${idx + 1} OF ${steps.length} · GET SET` : 'GET SET'}</Text>
+            <Text className={`${height >= 500 ? 'text-9xl' : 'text-6xl'} font-black text-white`} style={{ fontVariant: ['tabular-nums'] }}>
+              {Math.max(0, Math.ceil((WALK_BACK_MS - elapsed) / 1000))}
+            </Text>
+            <Text className="text-center text-3xl font-black text-white">{step.title}</Text>
+            <Text className="text-center text-lg text-slate-200">{step.how}</Text>
+            <SeenLine seen={seen} />
+          </View>
+        )}
+      </View>
+      <View className="flex-row gap-2 p-2">
+        <Button className="flex-1" label={paused ? 'Resume' : 'Pause'} icon={paused ? 'play' : 'pause'} variant="secondary" disabled={status !== 'ready'} onPress={() => setPaused(!paused)} />
+        <Button
+          className="flex-1"
+          label={isLive ? 'Done' : 'Skip'}
+          icon={isLive ? 'checkmark' : 'play-skip-forward'}
+          disabled={status !== 'ready'}
+          onPress={() => finishStep(!isLive)}
+        />
+        <BarButton icon="close" label="Close camera" onPress={onClose} />
+        <FullscreenButton />
+      </View>
+    </CameraModal>
+  );
+}

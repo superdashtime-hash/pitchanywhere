@@ -1,7 +1,8 @@
+import { MORE_DRILLS } from '@/data/moreDrills';
 import type { BaseDrill, CategoryId, Drill } from '@/lib/types';
 
 /**
- * 18 pre-loaded drills. Diagram coordinates use a 100 x 60 viewBox
+ * The original drills; data/moreDrills.ts has the rest. Diagram coordinates use a 100 x 60 viewBox
  * (x to the right, y downward). "marker" objects are makeshift cones.
  */
 const BASE_DRILLS: BaseDrill[] = [
@@ -806,11 +807,13 @@ const EXTRAS: Record<string, DrillExtras> = {
   },
 };
 
-export const DRILLS: Drill[] = BASE_DRILLS.map((d) => {
+const CORE_DRILLS: Drill[] = BASE_DRILLS.map((d) => {
   const extra = EXTRAS[d.id];
   if (!extra) throw new Error(`Missing learning content for drill ${d.id}`);
   return { ...d, ...extra };
 });
+
+export const DRILLS: Drill[] = [...CORE_DRILLS, ...MORE_DRILLS];
 
 export const DRILL_MAP: Record<string, Drill> = Object.fromEntries(DRILLS.map((d) => [d.id, d]));
 

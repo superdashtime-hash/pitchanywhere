@@ -234,4 +234,13 @@ export interface FormCheckLog {
   score: number;
   issues: FormIssueCount[];
   regimenDayId?: string;
+  /** Set on every check done in the same full assessment. */
+  assessmentId?: string;
+  /** Ball skill scores from that assessment, on its first check only. */
+  skills?: SkillScore[];
+}
+
+export interface SkillScore {
+  testId: string;
+  value: number;
 }

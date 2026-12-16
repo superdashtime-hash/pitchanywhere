@@ -70,9 +70,7 @@ export function useWorkout(plan: SessionPlan | null, onFinish: (s: WorkoutSnapsh
     (s: WorkoutSnapshot) => {
       if (!plan) return;
       const block = plan.blocks[s.blockIdx];
-      if (s.phase === 'ready') {
-        enter(s, 'prep', PREP_MS);
-      } else if (s.phase === 'prep') {
+      if (s.phase === 'prep') {
         enter(s, 'work', block.workSeconds * 1000);
       } else if (s.phase === 'work') {
         s.completed[s.blockIdx] = true;
@@ -123,13 +121,14 @@ export function useWorkout(plan: SessionPlan | null, onFinish: (s: WorkoutSnapsh
     return () => clearInterval(id);
   }, [running, advance, render]);
 
-  const start = useCallback(() => {
+  /** Start or resume. `prepMs` is the get-set time when starting from the beginning. */
+  const start = useCallback((prepMs = PREP_MS) => {
     const s = ref.current;
     if (!plan || s.phase === 'done') return;
-    if (s.phase === 'ready') advance(s);
+    if (s.phase === 'ready') enter(s, 'prep', prepMs);
     s.running = true;
     render();
-  }, [plan, advance, render]);
+  }, [plan, enter, render]);
 
   const pause = useCallback(() => {
     ref.current.running = false;

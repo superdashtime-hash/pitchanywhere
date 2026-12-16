@@ -1,6 +1,5 @@
 import Constants from 'expo-constants';
-import { useEffect, useState } from 'react';
-import { PermissionsAndroid, Platform, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 
 import { Ionicons } from '@/components/Icon';
@@ -8,28 +7,17 @@ import { Button } from '@/components/ui';
 import { COLORS } from '@/constants/options';
 
 import type { EmbedResultMessage, PoseCoachProps } from './types';
+import { useCameraPermission } from './useCameraPermission';
 
 /**
  * Native (Android) camera coach. Pose tracking runs in the same MediaPipe web
  * coach as the website, hosted in a WebView (video still never leaves the device:
  * the page only downloads the model). The page posts its result back here.
  */
-const WEB_APP_URL: string = (Constants.expoConfig?.extra as { webAppUrl?: string } | undefined)?.webAppUrl ?? 'https://superdashtime-hash.github.io/pitchanywhere';
+export const WEB_APP_URL: string = (Constants.expoConfig?.extra as { webAppUrl?: string } | undefined)?.webAppUrl ?? 'https://superdashtime-hash.github.io/pitchanywhere';
 
 export function PoseCoach({ exercise, onFinish, onCancel }: PoseCoachProps) {
-  const [permission, setPermission] = useState<'pending' | 'granted' | 'denied'>(Platform.OS === 'android' ? 'pending' : 'granted');
-
-  useEffect(() => {
-    if (Platform.OS !== 'android') return;
-    PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.CAMERA, {
-      title: 'Camera for form checks',
-      message: 'PitchAnywhere uses the camera to count reps and check your form. Video is analysed on your phone and never uploaded.',
-      buttonPositive: 'Allow',
-      buttonNegative: 'Not now',
-    })
-      .then((r) => setPermission(r === PermissionsAndroid.RESULTS.GRANTED ? 'granted' : 'denied'))
-      .catch(() => setPermission('denied'));
-  }, []);
+  const permission = useCameraPermission();
 
   const onMessage = (e: WebViewMessageEvent) => {
     try {

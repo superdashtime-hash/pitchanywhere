@@ -1,4 +1,5 @@
-import { angle3, dist2, L, mid, smooth, visible, Window, type Landmark, type PoseFrame } from '@/lib/pose/geometry';
+import { angle3, bodyVisible, dist2, L, mid, visibleSide, Window, type Landmark, type PoseFrame } from '@/lib/pose/geometry';
+import type { TrackKind } from '@/lib/pose/workout';
 
 export interface LiveCue {
   id: string;
@@ -16,6 +17,8 @@ export interface FrameResult {
   stats: Record<string, string>;
   /** True on the frame a rep was counted. */
   repEvent: boolean;
+  /** Length of the current hold (balance, plank); 0 when not holding. */
+  holdMs?: number;
 }
 
 export interface AnalyzerSummary {
@@ -24,6 +27,8 @@ export interface AnalyzerSummary {
   score: number;
   trackedMs: number;
   issues: { id: string; count: number }[];
+  /** Longest hold (balance, plank). */
+  bestHoldMs?: number;
 }
 
 export interface Analyzer {
@@ -48,8 +53,19 @@ export const CUE_TEXT: Record<string, string> = {
   'chest-down': 'Chest up, eyes forward',
   'hip-drop': 'Keep your hips level',
   'sway': 'Steady: fix your eyes on one point',
+  'keep-moving': 'Keep moving until the timer ends',
+  'low-knees': 'Knees higher: up to your hips',
+  'knees-in': 'Knees out over your toes when you land',
+  'loud-landing': 'Bend your knees as you land',
+  'squat-deeper': 'Go a little lower on each one',
+  'hips-low': 'Hips up: make a straight line',
+  'hips-high': 'Hips down: make a straight line',
+  'get-set': 'Side-on to the camera, body straight',
   'lift-foot': 'Lift one foot off the floor to start the hold',
 };
+
+/** Cues that help rather than correct. */
+const TIPS = ['lift-foot', 'small-hops', 'get-set'];
 
 /** Counts each issue once per episode (must persist 400 ms; resets after 600 ms clear). */
 class IssueTracker {
@@ -92,9 +108,10 @@ class IssueTracker {
   }
 }
 
-const REQUIRED = [L.lShoulder, L.rShoulder, L.lHip, L.rHip, L.lKnee, L.rKnee, L.lAnkle, L.rAnkle];
+/** Whether enough of the body is in the picture for this kind of exercise. */
+export const canSee = (kind: TrackKind, image: Landmark[] | undefined) => (kind === 'plank' ? visibleSide(image) !== null : bodyVisible(image));
 
-/** Shared plumbing: smoothing, visibility, timing, good-time accounting. */
+/** Shared plumbing (landmarks arrive already cleaned by PoseStabilizer): visibility, timing, good-time accounting. */
 abstract class BaseAnalyzer implements Analyzer {
   protected img?: Landmark[];
   protected wld?: Landmark[];
@@ -110,15 +127,15 @@ abstract class BaseAnalyzer implements Analyzer {
   update(frame: PoseFrame | null, t: number): FrameResult {
     const dt = this.lastT === undefined ? 0 : Math.min(200, t - this.lastT);
     this.lastT = t;
-    const ok = !!frame && REQUIRED.every((i) => visible(frame.image[i]));
+    const ok = this.sees(frame?.image);
     if (!ok) {
       this.lostSince ??= t;
       const showCue = t - this.lostSince > 500;
       return { tracking: false, reps: this.reps, cue: showCue ? { id: 'out-of-frame', text: CUE_TEXT['out-of-frame'], kind: 'tip' } : null, good: false, stats: {}, repEvent: false };
     }
     this.lostSince = undefined;
-    this.img = smooth(this.img, frame!.image, 0.6);
-    this.wld = frame!.world ? smooth(this.wld, frame!.world, 0.6) : undefined;
+    this.img = frame!.image;
+    this.wld = frame!.world;
     this.trackedMs += dt;
     const r = this.step(t, dt);
     if (r.countGood ?? true) {
@@ -128,14 +145,19 @@ abstract class BaseAnalyzer implements Analyzer {
     return {
       tracking: true,
       reps: this.reps,
-      cue: cueId ? { id: cueId, text: CUE_TEXT[cueId] ?? cueId, kind: cueId === 'lift-foot' || cueId === 'small-hops' ? 'tip' : 'fix' } : r.good && r.praise ? { id: 'good', text: r.praise, kind: 'good' } : null,
+      cue: cueId ? { id: cueId, text: CUE_TEXT[cueId] ?? cueId, kind: TIPS.includes(cueId) ? 'tip' : 'fix' } : r.good && r.praise ? { id: 'good', text: r.praise, kind: 'good' } : null,
       good: r.good,
       stats: r.stats ?? {},
       repEvent: !!r.repEvent,
+      holdMs: r.holdMs,
     };
   }
 
-  protected abstract step(t: number, dt: number): { good: boolean; cueId?: string | null; stats?: Record<string, string>; repEvent?: boolean; praise?: string; countGood?: boolean };
+  protected sees(image: Landmark[] | undefined): boolean {
+    return bodyVisible(image);
+  }
+
+  protected abstract step(t: number, dt: number): { good: boolean; cueId?: string | null; stats?: Record<string, string>; repEvent?: boolean; praise?: string; countGood?: boolean; holdMs?: number };
 
   protected scoreValue(): number {
     return this.trackedMs > 0 ? Math.round((this.goodMs / this.trackedMs) * 100) : 0;
@@ -170,7 +192,7 @@ abstract class BaseAnalyzer implements Analyzer {
 class QuickFeetAnalyzer extends BaseAnalyzer {
   private floorL = new Window(1500);
   private floorR = new Window(1500);
-  private up = { l: false, r: false };
+  private foot = { l: { up: false, peak: 0, valley: 0 }, r: { up: false, peak: 0, valley: 0 } };
   private taps: number[] = [];
   private wrist = new Window(1200);
   private startT?: number;
@@ -186,12 +208,20 @@ class QuickFeetAnalyzer extends BaseAnalyzer {
     let repEvent = false;
     for (const [side, y] of [['l', yl], ['r', yr]] as const) {
       const lift = floor - y;
-      if (!this.up[side] && lift > thr) {
-        this.up[side] = true;
+      const f = this.foot[side];
+      f.valley = Math.min(f.valley, lift);
+      f.peak = Math.max(f.peak, lift);
+      if (!f.up && lift > thr && lift > f.valley + 0.6 * thr) {
+        f.up = true;
+        f.peak = lift;
         this.reps++;
         this.taps.push(t);
         repEvent = true;
-      } else if (this.up[side] && lift < thr * 0.4) this.up[side] = false;
+      } else if (f.up && lift < Math.max(thr * 0.4, f.peak * 0.5)) {
+        // Half way down is enough: at full speed a foot may never look flat on the floor.
+        f.up = false;
+        f.valley = lift;
+      }
     }
     while (this.taps.length && t - this.taps[0] > 5000) this.taps.shift();
     const elapsed = t - this.startT;
@@ -363,14 +393,17 @@ class BalanceAnalyzer extends BaseAnalyzer {
       this.liftedMs += dt;
       if (!active.length) this.liftedGoodMs += dt;
     } else {
-      this.holdStart = undefined;
-      this.holdRepsCounted = 0;
-      this.hipX.clear();
       this.downSince ??= t;
+      // A foot that looks down for a few frames is usually tracking noise, not a touch-down.
+      if (t - this.downSince > 200) {
+        this.holdStart = undefined;
+        this.holdRepsCounted = 0;
+        this.hipX.clear();
+      }
     }
     const waiting = !lifted && t - (this.downSince ?? t) > 2000;
     const cueId = this.issues.report(active, t) ?? (waiting ? 'lift-foot' : null);
-    const held = this.holdStart ? (t - this.holdStart) / 1000 : 0;
+    const held = this.holdStart !== undefined ? (t - this.holdStart) / 1000 : 0;
     return {
       good: lifted && active.length === 0,
       cueId,
@@ -378,7 +411,12 @@ class BalanceAnalyzer extends BaseAnalyzer {
       stats: { Hold: `${held.toFixed(1)}s`, Best: `${(this.best / 1000).toFixed(1)}s` },
       praise: 'Rock solid, keep breathing',
       countGood: false,
+      holdMs: this.holdStart === undefined ? 0 : t - this.holdStart,
     };
+  }
+
+  summary() {
+    return { ...super.summary(), bestHoldMs: Math.round(this.best) };
   }
 
   protected scoreValue() {
@@ -386,7 +424,202 @@ class BalanceAnalyzer extends BaseAnalyzer {
   }
 }
 
-export function createAnalyzer(kind: 'quick-feet' | 'skater-hops' | 'defensive-stance' | 'single-leg-balance', aspect = 1): Analyzer {
+// ───────────────────────── Squats and lunges ─────────────────────────
+
+class SquatAnalyzer extends BaseAnalyzer {
+  private down = false;
+  private lowest = 180;
+  private shallow = 0;
+  private flashUntil = 0;
+
+  protected step(t: number) {
+    const knee = (this.kneeAngle('l') + this.kneeAngle('r')) / 2;
+    let repEvent = false;
+    this.lowest = Math.min(this.lowest, knee);
+    if (knee < 120) this.down = true;
+    if (knee > 150) {
+      if (this.down) {
+        this.reps++;
+        repEvent = true;
+      } else if (this.lowest < 138) {
+        this.shallow++;
+        this.issues.add('squat-deeper');
+        this.flashUntil = t + 1500;
+      }
+      this.down = false;
+      this.lowest = 180;
+    }
+    const shallow = t < this.flashUntil;
+    return { good: !shallow, cueId: shallow ? 'squat-deeper' : null, repEvent, stats: { Knees: `${Math.round(knee)}°` }, praise: 'Strong, keep your chest up' };
+  }
+
+  protected scoreValue() {
+    const all = this.reps + this.shallow;
+    return all ? Math.round((this.reps / all) * 100) : 0;
+  }
+}
+
+// ───────────────────────── High knees ─────────────────────────
+
+class HighKneesAnalyzer extends BaseAnalyzer {
+  private thigh = new Window(4000);
+  private leg = { l: { up: false, top: 1 }, r: { up: false, top: 1 } };
+  private lifts: number[] = [];
+  private low = 0;
+  private flashUntil = 0;
+  private startT?: number;
+
+  protected step(t: number) {
+    this.startT ??= t;
+    const drop = { l: this.p(L.lKnee).y - this.p(L.lHip).y, r: this.p(L.rKnee).y - this.p(L.rHip).y };
+    this.thigh.push(t, Math.max(drop.l, drop.r));
+    const thigh = Math.max(0.02, this.thigh.max());
+    let repEvent = false;
+    for (const side of ['l', 'r'] as const) {
+      const leg = this.leg[side];
+      // 1 = thigh hanging straight down, 0 = knee level with the hip.
+      const height = drop[side] / thigh;
+      if (height < 0.65) {
+        if (!leg.up) leg.top = 1;
+        leg.up = true;
+        leg.top = Math.min(leg.top, height);
+      } else if (leg.up && height > 0.78) {
+        leg.up = false;
+        this.reps++;
+        repEvent = true;
+        this.lifts.push(t);
+        if (leg.top > 0.35) {
+          this.low++;
+          this.issues.add('low-knees');
+          this.flashUntil = t + 1200;
+        }
+      }
+    }
+    while (this.lifts.length && t - this.lifts[0] > 5000) this.lifts.shift();
+    const elapsed = t - this.startT;
+    const cadence = this.lifts.length / Math.min(5, Math.max(1, elapsed / 1000));
+    const slow = this.issues.report(elapsed > 5000 && cadence < 1.5 ? ['slow-tempo'] : [], t);
+    const cueId = t < this.flashUntil ? 'low-knees' : slow;
+    return { good: !cueId, cueId, repEvent, stats: { 'Lifts/sec': cadence.toFixed(1) }, praise: 'Great height, stay tall' };
+  }
+
+  protected scoreValue() {
+    return this.reps ? Math.round(((this.reps - this.low) / this.reps) * 100) : 0;
+  }
+}
+
+// ───────────────────────── Jump and land ─────────────────────────
+
+class JumpLandingAnalyzer extends BaseAnalyzer {
+  private floor = { l: new Window(3000), r: new Window(3000) };
+  private airborne = false;
+  private landing?: { t: number; minKnee: number; minWidth: number };
+  private landings = 0;
+  private clean = 0;
+  private flash?: { id: string; until: number };
+
+  protected step(t: number) {
+    const shin = this.shin();
+    this.floor.l.push(t, this.p(L.lAnkle).y);
+    this.floor.r.push(t, this.p(L.rAnkle).y);
+    const lift = Math.min(this.floor.l.max() - this.p(L.lAnkle).y, this.floor.r.max() - this.p(L.rAnkle).y);
+    let repEvent = false;
+    if (!this.airborne && lift > 0.3 * shin) {
+      this.finishLanding(t);
+      this.airborne = true;
+    } else if (this.airborne && lift < 0.12 * shin) {
+      this.airborne = false;
+      this.reps++;
+      repEvent = true;
+      this.landing = { t, minKnee: 180, minWidth: 9 };
+    }
+    if (this.landing) {
+      const ankles = Math.max(0.02, Math.abs(this.p(L.lAnkle).x - this.p(L.rAnkle).x));
+      this.landing.minKnee = Math.min(this.landing.minKnee, (this.kneeAngle('l') + this.kneeAngle('r')) / 2);
+      this.landing.minWidth = Math.min(this.landing.minWidth, Math.abs(this.p(L.lKnee).x - this.p(L.rKnee).x) / ankles);
+      if (t - this.landing.t > 600) this.finishLanding(t);
+    }
+    const cueId = this.flash && t < this.flash.until ? this.flash.id : null;
+    return { good: !cueId, cueId, repEvent, stats: { Landings: `${this.clean}/${this.landings} clean` }, praise: 'Soft landing!' };
+  }
+
+  private finishLanding(t: number) {
+    const lg = this.landing;
+    if (!lg) return;
+    this.landing = undefined;
+    this.landings++;
+    const problems: string[] = [];
+    if (lg.minWidth < 0.6) problems.push('knees-in');
+    if (lg.minKnee > 150) problems.push('loud-landing');
+    problems.forEach((p) => this.issues.add(p));
+    if (problems.length === 0) this.clean++;
+    this.flash = problems.length ? { id: problems[0], until: t + 1500 } : undefined;
+  }
+
+  protected scoreValue() {
+    return this.landings ? Math.round((this.clean / this.landings) * 100) : 0;
+  }
+}
+
+// ───────────────────────── Plank (filmed side-on) ─────────────────────────
+
+class PlankAnalyzer extends BaseAnalyzer {
+  private holdStart?: number;
+  private offSince?: number;
+  private best = 0;
+
+  protected sees(image: Landmark[] | undefined) {
+    return visibleSide(image) !== null;
+  }
+
+  protected step(t: number) {
+    const [shoulder, hip, , ankle] = visibleSide(this.img)!.map((i) => this.p(i));
+    const across = Math.abs(shoulder.x - ankle.x) * this.aspect;
+    const length = Math.max(0.05, dist2(shoulder, ankle, this.aspect));
+    const along = (hip.x - shoulder.x) / (ankle.x - shoulder.x || 1e-6);
+    // How far the hips are below (+) or above (−) the shoulder–ankle line.
+    const sag = (hip.y - (shoulder.y + (ankle.y - shoulder.y) * along)) / length;
+    const flat = Math.abs(shoulder.y - ankle.y) < 0.6 * across;
+    const holding = flat && Math.abs(sag) < 0.2;
+
+    const active: string[] = [];
+    if (holding) {
+      this.offSince = undefined;
+      this.holdStart ??= t;
+      this.best = Math.max(this.best, t - this.holdStart);
+      if (sag > 0.09) active.push('hips-low');
+      else if (sag < -0.12) active.push('hips-high');
+    } else {
+      this.offSince ??= t;
+      if (t - this.offSince > 800) this.holdStart = undefined;
+    }
+    const cueId = this.issues.report(active, t) ?? (this.holdStart === undefined && t > 3000 ? 'get-set' : null);
+    const holdMs = this.holdStart === undefined ? 0 : t - this.holdStart;
+    return { good: holding && active.length === 0, cueId, stats: { Hold: `${(holdMs / 1000).toFixed(0)}s` }, praise: 'Solid line, keep breathing', countGood: holding, holdMs };
+  }
+
+  summary() {
+    return { ...super.summary(), bestHoldMs: Math.round(this.best) };
+  }
+}
+
+// ───────────────────────── Any other drill: is the player working? ─────────────────────────
+
+class MovementAnalyzer extends BaseAnalyzer {
+  // Hips and feet, side to side and up and down.
+  private tracks = Array.from({ length: 6 }, () => new Window(2500));
+
+  protected step(t: number) {
+    const sw = this.shoulderW();
+    const points = [this.hipMid(), this.p(L.lAnkle), this.p(L.rAnkle)].flatMap((p) => [p.x * this.aspect, p.y]);
+    points.forEach((v, i) => this.tracks[i].push(t, v / sw));
+    const moving = t < 3000 || this.tracks.some((w) => w.std() > 0.06);
+    const cueId = this.issues.report(moving ? [] : ['keep-moving'], t);
+    return { good: moving, cueId, praise: 'Good work, keep going' };
+  }
+}
+
+export function createAnalyzer(kind: TrackKind, aspect = 1): Analyzer {
   switch (kind) {
     case 'quick-feet':
       return new QuickFeetAnalyzer(aspect);
@@ -396,5 +629,15 @@ export function createAnalyzer(kind: 'quick-feet' | 'skater-hops' | 'defensive-s
       return new DefensiveStanceAnalyzer(aspect);
     case 'single-leg-balance':
       return new BalanceAnalyzer(aspect);
+    case 'squats':
+      return new SquatAnalyzer(aspect);
+    case 'high-knees':
+      return new HighKneesAnalyzer(aspect);
+    case 'jump-landing':
+      return new JumpLandingAnalyzer(aspect);
+    case 'plank':
+      return new PlankAnalyzer(aspect);
+    case 'movement':
+      return new MovementAnalyzer(aspect);
   }
 }

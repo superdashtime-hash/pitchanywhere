@@ -1,5 +1,6 @@
 import type { CameraExercise } from '@/data/cameraExercises';
-import type { AnalyzerSummary } from '@/lib/pose/analyzers';
+import type { AnalyzerSummary, FrameResult } from '@/lib/pose/analyzers';
+import type { TrackKind } from '@/lib/pose/workout';
 
 export interface PoseCoachProps {
   exercise: CameraExercise;
@@ -7,6 +8,28 @@ export interface PoseCoachProps {
   onFinish: (summary: AnalyzerSummary, seconds: number) => void;
   onCancel: () => void;
 }
+
+/** The camera picture used in workouts, skill tests and challenges. */
+export interface LiveCameraProps {
+  kind: TrackKind;
+  /** A new key starts a fresh count and score. */
+  setKey: string;
+  /** Only analyse while a set is running. */
+  active: boolean;
+  onStatus: (status: 'ready' | 'error', message?: string) => void;
+  onReps: (count: number) => void;
+  /** Whether enough of the player is in the picture; sent when it changes, also between sets. */
+  onSeen: (seen: boolean) => void;
+  onFrame: (frame: FrameResult, summary: AnalyzerSummary, setKey: string) => void;
+}
+
+export type LiveCameraMessage = { type: 'pitchanywhere-live' } & (
+  | { event: 'mounted' }
+  | { event: 'status'; status: 'ready' | 'error'; message?: string }
+  | { event: 'reps'; count: number }
+  | { event: 'seen'; seen: boolean }
+  | { event: 'frame'; frame: FrameResult; summary: AnalyzerSummary; setKey: string }
+);
 
 /** Message the embedded web coach posts to the Android app's WebView. */
 export interface EmbedResultMessage {
@@ -17,7 +40,10 @@ export interface EmbedResultMessage {
 }
 
 export const MEDIAPIPE_VERSION = '1.4.0';
-export const POSE_MODEL_URL =
-  'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task';
+const MODELS = 'https://storage.googleapis.com/mediapipe-models/pose_landmarker';
+export const POSE_MODEL_URLS = {
+  full: `${MODELS}/pose_landmarker_full/float16/1/pose_landmarker_full.task`,
+  lite: `${MODELS}/pose_landmarker_lite/float16/1/pose_landmarker_lite.task`,
+};
 export const WASM_URL = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MEDIAPIPE_VERSION}/wasm`;
 export const VISION_BUNDLE_URL = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MEDIAPIPE_VERSION}/vision_bundle.mjs`;

@@ -1,0 +1,142 @@
+import { useRef, useState } from 'react';
+import { Text, useWindowDimensions, View } from 'react-native';
+
+import { Button, formatSeconds } from '@/components/ui';
+import { COLORS } from '@/constants/options';
+import { DRILL_MAP } from '@/data/drills';
+import type { useWorkout } from '@/hooks/useWorkout';
+import type { AnalyzerSummary, FrameResult } from '@/lib/pose/analyzers';
+import { trackingFor } from '@/lib/pose/workout';
+import type { SessionPlan } from '@/lib/types';
+import { say } from '@/lib/voice';
+
+import { LiveCamera } from './LiveCamera';
+import { BarButton, CameraError, CameraLoading, CameraModal, CueBar, FullscreenButton, RoundButton, SeenLine, Tile, WALK_BACK_MS } from './parts';
+
+/** A whole workout in front of the camera. */
+export function WorkoutCamera({
+  w,
+  plan,
+  session,
+  onSummary,
+  onClose,
+}: {
+  w: ReturnType<typeof useWorkout>;
+  plan: SessionPlan;
+  /** Changes each time the camera is opened, so reopening mid-set keeps the earlier score. */
+  session: number;
+  onSummary: (blockIdx: number, setKey: string, summary: AnalyzerSummary) => void;
+  onClose: () => void;
+}) {
+  const { state } = w;
+  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [error, setError] = useState('');
+  const [seen, setSeen] = useState(false);
+  const [live, setLive] = useState<{ key: string; frame: FrameResult } | null>(null);
+  const spoken = useRef({ id: '', at: 0 });
+  const { height } = useWindowDimensions();
+
+  const block = plan.blocks[state.blockIdx];
+  const drill = DRILL_MAP[block.drillId];
+  const next = plan.blocks[state.blockIdx + 1];
+  const nextDrill = state.phase === 'transition' && next ? DRILL_MAP[next.drillId] : undefined;
+  const { kind, countsReps } = trackingFor(block.drillId);
+  const setKey = `${state.blockIdx}-${state.setIdx}-${session}`;
+  const working = state.phase === 'work';
+  const resting = state.phase === 'rest' || state.phase === 'transition';
+  const frame = working && live?.key === setKey ? live.frame : null;
+  const reps = state.reps[state.blockIdx] ?? 0;
+  const secs = Math.ceil(state.remainingMs / 1000);
+  const focus = drill.cues[state.setIdx % drill.cues.length];
+
+  if (status === 'error') {
+    return (
+      <CameraModal onClose={onClose}>
+        <CameraError
+          message={error}
+          carryOn={() => {
+            onClose();
+            w.start();
+          }}
+          onBack={onClose}
+        />
+      </CameraModal>
+    );
+  }
+
+  const onFrame = (f: FrameResult, summary: AnalyzerSummary, key: string) => {
+    setLive({ key, frame: f });
+    onSummary(Number(key.split('-')[0]), key, summary);
+    // Give the spoken drill cue time to finish, then only speak up when something new needs fixing.
+    const now = Date.now();
+    const c = f.cue;
+    if (c?.kind === 'fix' && c.id !== spoken.current.id && now - spoken.current.at > 5000 && state.durationMs - state.remainingMs > 4000) {
+      say(c.text);
+      spoken.current.at = now;
+    }
+    spoken.current.id = c?.kind === 'fix' ? c.id : '';
+  };
+
+  return (
+    <CameraModal onClose={onClose}>
+      <View className="flex-1 overflow-hidden">
+        <LiveCamera
+          kind={kind}
+          setKey={setKey}
+          active={working && state.running}
+          onStatus={(s, message) => {
+            setStatus(s);
+            if (s === 'error') setError(message ?? 'The camera couldn’t start.');
+            else w.start(WALK_BACK_MS);
+          }}
+          onReps={(n) => {
+            if (countsReps) w.addRep(n);
+          }}
+          onSeen={setSeen}
+          onFrame={onFrame}
+        />
+
+        {status === 'loading' ? (
+          <CameraLoading />
+        ) : working ? (
+          <View pointerEvents="none" className="absolute inset-x-3 top-3 gap-2">
+            <View className="flex-row items-start justify-between">
+              {countsReps ? <Tile value={reps} label={drill.repLabel} /> : <View />}
+              <Tile value={formatSeconds(secs)} label={`Set ${state.setIdx + 1} of ${block.sets}`} color={secs <= 3 ? COLORS.amber : COLORS.white} />
+            </View>
+            <CueBar title={drill.name} cue={frame?.cue} fallback={focus} />
+          </View>
+        ) : (
+          <View className="absolute inset-0 items-center justify-center gap-2 bg-ink/70 px-5">
+            <Text className="text-xl font-black tracking-[4px] text-amber">{state.phase === 'rest' ? 'REST' : nextDrill ? 'NEXT UP' : 'GET SET'}</Text>
+            <Text className={`${height >= 500 ? 'text-9xl' : 'text-6xl'} font-black text-white`} style={{ fontVariant: ['tabular-nums'] }}>
+              {secs}
+            </Text>
+            <Text className="text-center text-2xl font-black text-white">{nextDrill?.name ?? drill.name}</Text>
+            <Text className="text-center text-base text-slate-200">
+              {nextDrill?.substitutionTip ?? (state.phase === 'rest' ? drill.cues[(state.setIdx + 1) % drill.cues.length] : focus)}
+            </Text>
+            <SeenLine seen={seen} />
+            {resting && (
+              <View className="mt-2 flex-row items-center gap-3">
+                <RoundButton icon="remove" label="Remove one rep" onPress={() => w.addRep(-1)} />
+                <View className="min-w-24 items-center">
+                  <Text className="text-3xl font-black text-white">{reps}</Text>
+                  <Text className="text-center text-xs text-ink-soft">{drill.repLabel}</Text>
+                </View>
+                <RoundButton icon="add" label={`Log one ${drill.repLabel}`} onPress={() => w.addRep(1)} />
+              </View>
+            )}
+          </View>
+        )}
+      </View>
+
+      <View className="flex-row gap-2 p-2">
+        <Button className="flex-1" label={state.running ? 'Pause' : 'Resume'} icon={state.running ? 'pause' : 'play'} disabled={status !== 'ready'} onPress={() => (state.running ? w.pause() : w.start())} />
+        <Button className="flex-1" label="Skip" icon="play-skip-forward" variant="secondary" disabled={status !== 'ready'} onPress={w.skipPhase} />
+        <BarButton icon="videocam-off" label="Close camera" onPress={onClose} />
+        <FullscreenButton />
+      </View>
+    </CameraModal>
+  );
+}

@@ -44,6 +44,20 @@ export const SKELETON: [number, number][] = [
 
 export const visible = (l: Landmark | undefined, min = 0.5) => !!l && (l.visibility ?? 1) >= min;
 
+/** Shoulders, hips, knees and ankles must all be visible to judge a movement. */
+const REQUIRED = [L.lShoulder, L.rShoulder, L.lHip, L.rHip, L.lKnee, L.rKnee, L.lAnkle, L.rAnkle];
+
+export const bodyVisible = (image: Landmark[] | undefined) => !!image && REQUIRED.every((i) => visible(image[i]));
+
+/** Side-on exercises only show one side of the body. Returns the clearer one: shoulder, hip, knee, ankle. */
+export function visibleSide(image: Landmark[] | undefined): number[] | null {
+  if (!image) return null;
+  const sides = [REQUIRED.filter((_, i) => i % 2 === 0), REQUIRED.filter((_, i) => i % 2 === 1)];
+  const sure = (ids: number[]) => Math.min(...ids.map((i) => image[i].visibility ?? 1));
+  const best = sure(sides[0]) >= sure(sides[1]) ? sides[0] : sides[1];
+  return best.every((i) => visible(image[i])) ? best : null;
+}
+
 export function dist2(a: Landmark, b: Landmark, aspect = 1) {
   return Math.hypot((a.x - b.x) * aspect, a.y - b.y);
 }
@@ -60,17 +74,6 @@ export function angle3(a: Landmark, b: Landmark, c: Landmark): number {
   const n = Math.hypot(...v1) * Math.hypot(...v2);
   if (n === 0) return 180;
   return (Math.acos(Math.max(-1, Math.min(1, dot / n))) * 180) / Math.PI;
-}
-
-/** Exponential smoothing of a whole landmark set (reduces jitter). */
-export function smooth(prev: Landmark[] | undefined, next: Landmark[], alpha = 0.5): Landmark[] {
-  if (!prev || prev.length !== next.length) return next.map((l) => ({ ...l }));
-  return next.map((l, i) => ({
-    x: prev[i].x + (l.x - prev[i].x) * alpha,
-    y: prev[i].y + (l.y - prev[i].y) * alpha,
-    z: prev[i].z + (l.z - prev[i].z) * alpha,
-    visibility: l.visibility,
-  }));
 }
 
 /** Rolling window of timestamped numbers. */

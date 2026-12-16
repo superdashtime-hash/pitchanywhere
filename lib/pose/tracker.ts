@@ -1,0 +1,140 @@
+/** Web only: the camera stream, the MediaPipe pose model and the skeleton drawing. */
+import { POSE_MODEL_URLS, VISION_BUNDLE_URL, WASM_URL } from '@/components/camera/types';
+import { COLORS } from '@/constants/options';
+import { SKELETON, type Landmark } from '@/lib/pose/geometry';
+
+type Model = keyof typeof POSE_MODEL_URLS;
+interface RawLandmarker {
+  detectForVideo: (v: HTMLVideoElement, t: number) => { landmarks: Landmark[][]; worldLandmarks: Landmark[][] };
+  close: () => void;
+}
+export type Landmarker = Pick<RawLandmarker, 'detectForVideo'>;
+
+/** Slower than this per frame and quick feet get missed, so the lighter model does better overall. */
+const TOO_SLOW_MS = 40;
+const SLOW_KEY = 'pitchanywhere-light-pose-model';
+
+// The landmarker is expensive to create; keep one per page.
+let landmarkerPromise: Promise<Landmarker> | null = null;
+
+function knownSlow(): boolean {
+  try {
+    return localStorage.getItem(SLOW_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+async function create(): Promise<Landmarker> {
+  // Loaded from the CDN at runtime: keeps it out of the app bundle (Metro can't bundle it anyway).
+  const importUrl = new Function('u', 'return import(u)') as (u: string) => Promise<typeof import('@mediapipe/tasks-vision')>;
+  const vision = await importUrl(VISION_BUNDLE_URL);
+  const fileset = await vision.FilesetResolver.forVisionTasks(WASM_URL);
+  const make = async (model: Model): Promise<RawLandmarker> => {
+    const build = (delegate: 'GPU' | 'CPU') =>
+      vision.PoseLandmarker.createFromOptions(fileset, {
+        baseOptions: { modelAssetPath: POSE_MODEL_URLS[model], delegate },
+        runningMode: 'VIDEO',
+        numPoses: 1,
+        minPoseDetectionConfidence: 0.5,
+        // Keep following through blur and crossed legs instead of starting the search again.
+        minPosePresenceConfidence: 0.4,
+        minTrackingConfidence: 0.35,
+      });
+    try {
+      return (await build('GPU')) as unknown as RawLandmarker;
+    } catch {
+      return (await build('CPU')) as unknown as RawLandmarker;
+    }
+  };
+
+  // The full model handles crossed limbs better; slow devices drop to the light one after a moment.
+  let model: Model = knownSlow() ? 'lite' : 'full';
+  let current = await make(model);
+  let frames = 0;
+  let total = 0;
+  return {
+    detectForVideo(video, t) {
+      const start = performance.now();
+      const result = current.detectForVideo(video, t);
+      // The first frames are always slow while the GPU warms up.
+      if (model === 'full' && ++frames > 10) {
+        total += performance.now() - start;
+        if (frames === 40 && total / 30 > TOO_SLOW_MS) {
+          model = 'lite';
+          try {
+            localStorage.setItem(SLOW_KEY, '1');
+          } catch {
+            // Private browsing: just measure again next time.
+          }
+          make('lite')
+            .then((light) => {
+              const old = current;
+              current = light;
+              old.close();
+            })
+            .catch(() => {});
+        }
+      }
+      return result;
+    },
+  };
+}
+
+function getLandmarker(): Promise<Landmarker> {
+  if (!landmarkerPromise) {
+    landmarkerPromise = create();
+    landmarkerPromise.catch(() => {
+      landmarkerPromise = null;
+    });
+  }
+  return landmarkerPromise;
+}
+
+/** Open the front camera and load the model. `onStream` runs as soon as the camera is on, so callers can always turn it off. */
+export async function openTracker(onStream: (s: MediaStream) => void): Promise<{ stream: MediaStream; landmarker: Landmarker }> {
+  if (!navigator.mediaDevices?.getUserMedia) throw new Error('This browser has no camera access. Try Chrome, Safari or Edge over https.');
+  const [stream, landmarker] = await Promise.all([
+    navigator.mediaDevices
+      // 60 fps where the camera has it: twice the samples of a quick foot tap, with less blur.
+      .getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 60 } }, audio: false })
+      .then((s) => {
+        onStream(s);
+        return s;
+      }),
+    getLandmarker(),
+  ]);
+  return { stream, landmarker };
+}
+
+export function cameraErrorText(e: unknown): string {
+  const msg = e instanceof Error ? `${e.name} ${e.message}` : String(e);
+  if (/Permission|NotAllowed/i.test(msg)) return 'Camera permission was blocked. Allow camera access for this site in your browser settings, then try again.';
+  if (/NotFound|Devices/i.test(msg)) return 'No camera was found on this device.';
+  return `Couldn’t start the camera coach: ${e instanceof Error ? e.message : msg}`;
+}
+
+export function drawSkeleton(ctx: CanvasRenderingContext2D, lm: Landmark[] | undefined, w: number, h: number, good: boolean) {
+  ctx.clearRect(0, 0, w, h);
+  if (!lm) return;
+  ctx.lineWidth = Math.max(3, w / 160);
+  ctx.strokeStyle = good ? COLORS.pitch : COLORS.amber;
+  ctx.lineCap = 'round';
+  for (const [a, b] of SKELETON) {
+    const p = lm[a];
+    const q = lm[b];
+    if ((p.visibility ?? 1) < 0.5 || (q.visibility ?? 1) < 0.5) continue;
+    ctx.beginPath();
+    ctx.moveTo(p.x * w, p.y * h);
+    ctx.lineTo(q.x * w, q.y * h);
+    ctx.stroke();
+  }
+  ctx.fillStyle = '#fff';
+  for (const i of [11, 12, 23, 24, 25, 26, 27, 28]) {
+    const p = lm[i];
+    if ((p.visibility ?? 1) < 0.5) continue;
+    ctx.beginPath();
+    ctx.arc(p.x * w, p.y * h, Math.max(4, w / 120), 0, Math.PI * 2);
+    ctx.fill();
+  }
+}

@@ -2,16 +2,39 @@ import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 
+import { CameraRun, type RunResult, type RunStep } from '@/components/camera/CameraRun';
 import { Ionicons } from '@/components/Icon';
 import { Button, Card, Header, ProgressBar } from '@/components/ui';
 import { COLORS } from '@/constants/options';
 import { CAMERA_MAP } from '@/data/cameraExercises';
 import { cue, unlockAudio } from '@/lib/feedback';
+import { enterFullscreen } from '@/lib/fullscreen';
+import { testTracking } from '@/lib/pose/workout';
 import { TIMED_SECONDS, checkStyle, formTrends, testChanges, testStatus, weekLabel, type SkillTest } from '@/lib/improvement';
 import type { FormCheckLog, Regimen, SkillTestResult } from '@/lib/types';
 
 const READY_SECONDS = 3;
 const MAX_VALUE = 9999;
+
+function cameraStep(test: SkillTest): RunStep {
+  return {
+    ...testTracking(test.id),
+    id: test.id,
+    title: test.name,
+    how: test.how,
+    repLabel: test.id === 'fast-feet' ? 'taps, both feet' : test.unit,
+    seconds: test.mode === 'timed' ? TIMED_SECONDS : null,
+    untilDrop: test.mode === 'hold',
+  };
+}
+
+/** The score the camera measured, or null when the player has to enter it. */
+function cameraScore(test: SkillTest, r: RunResult): number | null {
+  if (test.mode === 'hold') return Math.floor((r.summary.bestHoldMs ?? 0) / 1000);
+  if (!testTracking(test.id).countsReps) return null;
+  // Fast feet counts right-foot landings only; the camera counts both feet.
+  return test.id === 'fast-feet' ? Math.round(r.summary.reps / 2) : r.summary.reps;
+}
 
 /** Countdown for timed tests, stopwatch for holds. */
 function TestClock({ mode, onHeld, onRunning }: { mode: 'timed' | 'hold'; onHeld: (seconds: number) => void; onRunning: (on: boolean) => void }) {
@@ -75,7 +98,7 @@ function TestClock({ mode, onHeld, onRunning }: { mode: 'timed' | 'hold'; onHeld
     return (
       <View className="gap-2">
         {finished && <Text className="text-center text-sm font-bold text-pitch">{mode === 'timed' ? 'Time! How many did you get?' : 'Nice hold!'}</Text>}
-        <Button label={finished ? 'Try again' : mode === 'timed' ? `Start ${TIMED_SECONDS}s timer` : 'Start stopwatch'} icon="timer" variant={finished ? 'secondary' : 'primary'} onPress={start} />
+        <Button label={finished ? 'Try again' : mode === 'timed' ? `Start ${TIMED_SECONDS}s timer` : 'Start stopwatch'} icon="timer" variant="secondary" onPress={start} />
       </View>
     );
   }
@@ -114,6 +137,8 @@ export function TestRunner({
   const [step, setStep] = useState(0);
   const [scores, setScores] = useState<Record<string, string>>({});
   const [running, setRunning] = useState(false);
+  const [camera, setCamera] = useState(false);
+  const [note, setNote] = useState<{ testId: string; text: string } | null>(null);
   const test = tests[step];
   const text = scores[test.id] ?? '';
   const last = step === tests.length - 1;
@@ -125,12 +150,38 @@ export function TestRunner({
     onDone(tests.filter((t) => (values[t.id] ?? '') !== '').map((t) => ({ testId: t.id, value: Number(values[t.id]) })));
   };
 
+  const onCamera = ([result]: RunResult[]) => {
+    setCamera(false);
+    const score = result ? cameraScore(test, result) : null;
+    if (result && score === null) setNote({ testId: test.id, text: 'The camera can’t see the ball, so enter your own score.' });
+    else if (!score) setNote({ testId: test.id, text: 'The camera couldn’t measure that. Try again, or enter your own score.' });
+    else {
+      set(String(score));
+      setNote({ testId: test.id, text: `The camera measured ${score} ${test.unit}. Change it if that’s not right.` });
+    }
+  };
+  const tracked = test.mode === 'hold' || testTracking(test.id).countsReps;
+
   return (
     <>
+      {camera && <CameraRun steps={[cameraStep(test)]} onDone={onCamera} onClose={() => setCamera(false)} />}
       <Header eyebrow={`Test ${step + 1} of ${tests.length}`} title={test.name} subtitle={test.how} />
       <ProgressBar value={step / tests.length} />
       {step === 0 && <Text className="text-xs text-ink-soft">Warm up for a few minutes first, and stop if anything hurts.</Text>}
       <Card className="gap-4">
+        {!running && (
+          <Button
+            label={tracked ? 'Measure with camera' : 'Use the full-screen camera'}
+            icon="videocam"
+            variant={tracked ? 'primary' : 'secondary'}
+            onPress={() => {
+              unlockAudio();
+              enterFullscreen();
+              setCamera(true);
+            }}
+          />
+        )}
+        {note?.testId === test.id && !running && <Text className="text-center text-xs text-pitch">{note.text}</Text>}
         {test.mode !== 'count' && <TestClock key={test.id} mode={test.mode} onHeld={(s) => set(String(s))} onRunning={setRunning} />}
         {!running && (
           <View className="gap-2">

@@ -1,20 +1,26 @@
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { router } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Platform, Pressable, Text, View } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 
 import { FadeIn, Pop, Pulse } from '@/components/anim';
+import { WorkoutCamera } from '@/components/camera/WorkoutCamera';
 import { Ionicons } from '@/components/Icon';
 import { PitchDiagram } from '@/components/PitchDiagram';
 import { Button, Card, DifficultyBadge, Header, Pill, Screen, formatSeconds, type IconName } from '@/components/ui';
 import { COLORS, skillMeta } from '@/constants/options';
+import { CAMERA_MAP, ISSUE_ADVICE } from '@/data/cameraExercises';
 import { DRILL_MAP } from '@/data/drills';
 import { TIERS } from '@/data/skillTree';
 import { useAppState } from '@/hooks/useAppState';
 import { useWorkout, type Phase, type WorkoutSnapshot } from '@/hooks/useWorkout';
 import { unlockAudio } from '@/lib/feedback';
-import { badgeById, currentTier, earnedBadges } from '@/lib/progress';
+import { enterFullscreen } from '@/lib/fullscreen';
+import type { AnalyzerSummary } from '@/lib/pose/analyzers';
+import { combineSets, trackingFor } from '@/lib/pose/workout';
+import { badgeById, currentTier, earnedBadges, localDate } from '@/lib/progress';
+import { uid } from '@/lib/random';
 import { generateSession, planSeconds } from '@/lib/sessionGenerator';
 import type { Challenge, ProgressState, SessionLog, SkillId } from '@/lib/types';
 import { say, stopVoice } from '@/lib/voice';
@@ -35,6 +41,8 @@ interface Summary {
   newBadges: string[];
   tierUp?: string;
   skills: SkillId[];
+  /** Camera form per drill, when the camera was on. */
+  forms: { drillId: string; result: AnalyzerSummary }[];
 }
 
 const WAKE_TAG = 'pitchanywhere-training';
@@ -55,13 +63,21 @@ function KeepAwake() {
 }
 
 export default function Train() {
-  const { activePlan, startPlan, clearPlan, logSession, progress, settings, setSettings, setup, setSetup } = useAppState();
+  const { activePlan, startPlan, clearPlan, logSession, logFormCheck, trainer, progress, settings, setSettings, setup, setSetup } = useAppState();
   const [summary, setSummary] = useState<Summary | null>(null);
   const [rated, setRated] = useState<string | null>(null);
   const [showDiagram, setShowDiagram] = useState(false);
 
+  const [camera, setCamera] = useState(false);
+  const cameraSession = useRef(0);
+  const cameraSets = useRef(new Map<string, { blockIdx: number; summary: AnalyzerSummary }>());
+  useEffect(() => cameraSets.current.clear(), [activePlan]);
+
   const onFinish = useCallback(
     (s: WorkoutSnapshot) => {
+      setCamera(false);
+      const sets = [...cameraSets.current.values()];
+      cameraSets.current.clear();
       if (!activePlan) return;
       const drillIds = activePlan.blocks.filter((_, i) => s.completed[i]).map((b) => b.drillId);
       const seconds = Math.round(s.trainedMs / 1000);
@@ -77,11 +93,32 @@ export default function Train() {
       const after: ProgressState = { ...progress, sessions: [...progress.sessions, log] };
       const newBadges = [...earnedBadges(after)].filter((b) => !before.has(b));
       const tierAfter = currentTier(after).index;
+      const forms = activePlan.blocks.flatMap((b, i) => {
+        const { kind, countsReps } = trackingFor(b.drillId);
+        const result = combineSets(sets.filter((x) => x.blockIdx === i).map((x) => x.summary));
+        if (!CAMERA_MAP[kind] || result.trackedMs < 5000) return [];
+        // The same movement as a camera form check, so it counts as one.
+        if (countsReps) {
+          const day = trainer.regimen?.days.find((d) => d.id === activePlan.regimenDayId);
+          logFormCheck({
+            id: uid('form'),
+            exerciseId: kind,
+            date: localDate(),
+            finishedAt: Date.now(),
+            seconds: Math.round(result.trackedMs / 1000),
+            reps: result.reps,
+            score: result.score,
+            issues: result.issues,
+            regimenDayId: day?.cameraExerciseId === kind ? day.id : undefined,
+          });
+        }
+        return [{ drillId: b.drillId, result }];
+      });
       const skills = [...new Set(drillIds.flatMap((id) => DRILL_MAP[id]?.skills ?? []))];
-      setSummary({ log, newBadges, skills, tierUp: tierAfter > tierBefore ? TIERS[tierAfter].name : undefined });
+      setSummary({ log, newBadges, skills, forms, tierUp: tierAfter > tierBefore ? TIERS[tierAfter].name : undefined });
       say(`Session complete. Plus ${log.xp} X P. Great work!`);
     },
-    [activePlan, logSession, progress],
+    [activePlan, logSession, logFormCheck, trainer.regimen, progress],
   );
 
   const w = useWorkout(activePlan, onFinish);
@@ -210,6 +247,26 @@ export default function Train() {
               )}
             </Card>
 
+            {summary.forms.length > 0 && (
+              <Card className="gap-3">
+                <Text className="text-base font-bold text-white">Your form on camera</Text>
+                {summary.forms.map(({ drillId, result }, i) => {
+                  const advice = result.issues[0] ? ISSUE_ADVICE[result.issues[0].id] : undefined;
+                  return (
+                    <View key={`${drillId}-${i}`} className="flex-row items-start gap-3">
+                      <Text className="w-16 text-2xl font-black" style={{ color: result.score >= 75 ? COLORS.pitch : result.score >= 45 ? COLORS.amber : COLORS.rose }}>
+                        {result.score}%
+                      </Text>
+                      <View className="flex-1">
+                        <Text className="text-sm font-bold text-white">{DRILL_MAP[drillId]?.name}</Text>
+                        <Text className="text-xs leading-4 text-slate-300">{advice ? `${advice.title}. ${advice.advice}` : 'Clean technique. Go faster or longer next time.'}</Text>
+                      </View>
+                    </View>
+                  );
+                })}
+              </Card>
+            )}
+
             {summary.skills.length > 0 && (
               <Card className="gap-2">
                 <Text className="text-sm font-bold text-white">Skills you trained</Text>
@@ -276,6 +333,28 @@ export default function Train() {
     );
   }
 
+  const openCamera = () => {
+    unlockAudio();
+    enterFullscreen();
+    // Hold the timer while the camera starts; it carries on by itself.
+    if (state.running) w.pause();
+    cameraSession.current += 1;
+    setCamera(true);
+  };
+
+  if (camera) {
+    return (
+      <WorkoutCamera
+        w={w}
+        plan={activePlan}
+        session={cameraSession.current}
+        onSummary={(blockIdx, key, result) => cameraSets.current.set(key, { blockIdx, summary: result })}
+        onClose={() => setCamera(false)}
+      />
+    );
+  }
+
+  const counted = activePlan.blocks.filter((b) => trackingFor(b.drillId).countsReps).length;
   const size = 240;
   const r = 104;
   const circ = 2 * Math.PI * r;
@@ -366,10 +445,19 @@ export default function Train() {
       )}
 
       {/* Controls */}
+      {state.phase === 'ready' && (
+        <View className="gap-2">
+          <Button label="Start with camera" icon="videocam" onPress={openCamera} />
+          <Text className="text-center text-xs leading-4 text-ink-soft">
+            Prop your phone 2–3 m away, facing you. {counted > 0 ? `The camera counts your reps in ${counted} of ${activePlan.blocks.length} drill${activePlan.blocks.length === 1 ? '' : 's'}.` : 'The camera can’t see the ball, so add your own reps during the rests.'} Video never leaves this device.
+          </Text>
+        </View>
+      )}
       <View className="flex-row gap-2">
         <Button
           className="flex-1"
-          label={state.running ? 'Pause' : state.phase === 'ready' ? 'Start' : 'Resume'}
+          label={state.running ? 'Pause' : state.phase === 'ready' ? 'Start without camera' : 'Resume'}
+          variant={state.phase === 'ready' ? 'secondary' : 'primary'}
           icon={state.running ? 'pause' : 'play'}
           onPress={() => {
             unlockAudio();
@@ -377,7 +465,8 @@ export default function Train() {
             else w.start();
           }}
         />
-        <Button label={state.phase === 'rest' || state.phase === 'transition' || state.phase === 'prep' ? 'Skip wait' : 'Skip'} icon="play-skip-forward" variant="secondary" onPress={w.skipPhase} />
+        {state.phase !== 'ready' && <Button label="Camera" icon="videocam" variant="secondary" onPress={openCamera} />}
+        {state.phase !== 'ready' && <Button label={state.phase === 'rest' || state.phase === 'transition' || state.phase === 'prep' ? 'Skip wait' : 'Skip'} icon="play-skip-forward" variant="secondary" onPress={w.skipPhase} />}
       </View>
 
       {/* Rep counter */}

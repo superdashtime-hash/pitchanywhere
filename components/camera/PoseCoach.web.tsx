@@ -4,76 +4,21 @@ import { Pressable, Text, useWindowDimensions, View } from 'react-native';
 import { Ionicons } from '@/components/Icon';
 import { Button } from '@/components/ui';
 import { COLORS } from '@/constants/options';
+import { useFullscreen } from '@/hooks/useFullscreen';
 import { cue as feedbackCue } from '@/lib/feedback';
-import { canFullscreen, enterFullscreen, exitFullscreen, isFullscreen } from '@/lib/fullscreen';
+import { canFullscreen, enterFullscreen, exitFullscreen } from '@/lib/fullscreen';
 import { createAnalyzer, type FrameResult } from '@/lib/pose/analyzers';
-import { cameraFit, SKELETON, type Landmark } from '@/lib/pose/geometry';
+import { cameraFit } from '@/lib/pose/geometry';
+import { PoseStabilizer } from '@/lib/pose/stabilizer';
+import { cameraErrorText, drawSkeleton, openTracker } from '@/lib/pose/tracker';
 import { say } from '@/lib/voice';
 
-import { MEDIAPIPE_VERSION, POSE_MODEL_URL, VISION_BUNDLE_URL, WASM_URL, type PoseCoachProps } from './types';
+import { MEDIAPIPE_VERSION, type PoseCoachProps } from './types';
 
 type Phase = 'loading' | 'error' | 'countdown' | 'live';
 const COUNTDOWN_MS = 5000;
 /** Height of the button row under the picture. */
 const CONTROLS_H = 68;
-
-// The landmarker is expensive to create; keep one per page.
-type Landmarker = { detectForVideo: (v: HTMLVideoElement, t: number) => { landmarks: Landmark[][]; worldLandmarks: Landmark[][] }; close: () => void };
-let landmarkerPromise: Promise<Landmarker> | null = null;
-
-async function getLandmarker(): Promise<Landmarker> {
-  if (!landmarkerPromise) {
-    landmarkerPromise = (async () => {
-      // Loaded from the CDN at runtime: keeps it out of the app bundle (Metro can't bundle it anyway).
-      const importUrl = new Function('u', 'return import(u)') as (u: string) => Promise<typeof import('@mediapipe/tasks-vision')>;
-      const vision = await importUrl(VISION_BUNDLE_URL);
-      const fileset = await vision.FilesetResolver.forVisionTasks(WASM_URL);
-      const make = (delegate: 'GPU' | 'CPU') =>
-        vision.PoseLandmarker.createFromOptions(fileset, {
-          baseOptions: { modelAssetPath: POSE_MODEL_URL, delegate },
-          runningMode: 'VIDEO',
-          numPoses: 1,
-          minPoseDetectionConfidence: 0.5,
-          minTrackingConfidence: 0.5,
-        });
-      try {
-        return (await make('GPU')) as unknown as Landmarker;
-      } catch {
-        return (await make('CPU')) as unknown as Landmarker;
-      }
-    })();
-    landmarkerPromise.catch(() => {
-      landmarkerPromise = null;
-    });
-  }
-  return landmarkerPromise;
-}
-
-function drawSkeleton(ctx: CanvasRenderingContext2D, lm: Landmark[] | undefined, w: number, h: number, good: boolean) {
-  ctx.clearRect(0, 0, w, h);
-  if (!lm) return;
-  const color = good ? COLORS.pitch : COLORS.amber;
-  ctx.lineWidth = Math.max(3, w / 160);
-  ctx.strokeStyle = color;
-  ctx.lineCap = 'round';
-  for (const [a, b] of SKELETON) {
-    const p = lm[a];
-    const q = lm[b];
-    if ((p.visibility ?? 1) < 0.5 || (q.visibility ?? 1) < 0.5) continue;
-    ctx.beginPath();
-    ctx.moveTo(p.x * w, p.y * h);
-    ctx.lineTo(q.x * w, q.y * h);
-    ctx.stroke();
-  }
-  ctx.fillStyle = '#fff';
-  for (const i of [11, 12, 23, 24, 25, 26, 27, 28]) {
-    const p = lm[i];
-    if ((p.visibility ?? 1) < 0.5) continue;
-    ctx.beginPath();
-    ctx.arc(p.x * w, p.y * h, Math.max(4, w / 120), 0, Math.PI * 2);
-    ctx.fill();
-  }
-}
 
 export function PoseCoach({ exercise, onFinish, onCancel }: PoseCoachProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -84,20 +29,10 @@ export function PoseCoach({ exercise, onFinish, onCancel }: PoseCoachProps) {
   const [remaining, setRemaining] = useState(exercise.seconds);
   const [countdown, setCountdown] = useState(5);
   const [videoAspect, setVideoAspect] = useState(4 / 3);
-  const [full, setFull] = useState(isFullscreen);
+  const full = useFullscreen();
   const { width, height } = useWindowDimensions();
   const stopRef = useRef<() => void>(() => {});
   const finishedRef = useRef(false);
-
-  // Follow the real state: people can also leave with Esc or the back gesture.
-  useEffect(() => {
-    const sync = () => setFull(isFullscreen());
-    document.addEventListener('fullscreenchange', sync);
-    return () => {
-      document.removeEventListener('fullscreenchange', sync);
-      exitFullscreen();
-    };
-  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -106,12 +41,11 @@ export function PoseCoach({ exercise, onFinish, onCancel }: PoseCoachProps) {
 
     (async () => {
       try {
-        if (!navigator.mediaDevices?.getUserMedia) throw new Error('This browser has no camera access. Try Chrome, Safari or Edge over https.');
-        const [s, landmarker] = await Promise.all([
-          navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }, audio: false }),
-          getLandmarker(),
-        ]);
-        stream = s;
+        const { stream: s, landmarker } = await openTracker((opened) => {
+          stream = opened;
+          // Closed while the permission prompt or the model was still loading.
+          if (cancelled) opened.getTracks().forEach((t) => t.stop());
+        });
         if (cancelled) return;
         const video = videoRef.current!;
         video.srcObject = s;
@@ -119,6 +53,7 @@ export function PoseCoach({ exercise, onFinish, onCancel }: PoseCoachProps) {
         await video.play();
         const aspect = (video.videoWidth || 640) / (video.videoHeight || 480);
         const analyzer = createAnalyzer(exercise.id, aspect);
+        const stabilizer = new PoseStabilizer(aspect);
         const t0 = performance.now();
         let liveStart = 0;
         let lastCueId = '';
@@ -144,8 +79,9 @@ export function PoseCoach({ exercise, onFinish, onCancel }: PoseCoachProps) {
           if (video.readyState >= 2 && video.currentTime !== lastVideoTime) {
             lastVideoTime = video.currentTime;
             const res = landmarker.detectForVideo(video, now);
-            const image = res.landmarks?.[0];
-            const world = res.worldLandmarks?.[0];
+            const raw = res.landmarks?.[0];
+            const pose = stabilizer.update(raw ? { image: raw, world: res.worldLandmarks?.[0] } : null, now);
+            const image = pose?.image;
             const canvas = canvasRef.current;
             if (el >= COUNTDOWN_MS) {
               if (!liveStart) {
@@ -154,7 +90,7 @@ export function PoseCoach({ exercise, onFinish, onCancel }: PoseCoachProps) {
                 feedbackCue('go');
                 say('Go!');
               }
-              result = analyzer.update(image ? { image, world } : null, now - liveStart);
+              result = analyzer.update(pose, now - liveStart);
               if (result.repEvent) feedbackCue('rep');
               const c = result.cue;
               if (c && c.kind === 'fix' && c.id !== lastCueId && now - lastSpoken > 3000) {
@@ -188,14 +124,7 @@ export function PoseCoach({ exercise, onFinish, onCancel }: PoseCoachProps) {
         raf = requestAnimationFrame(loop);
       } catch (e) {
         if (cancelled) return;
-        const msg = e instanceof Error ? e.message : String(e);
-        setError(
-          /Permission|NotAllowed/i.test(msg)
-            ? 'Camera permission was blocked. Allow camera access for this site in your browser settings, then try again.'
-            : /NotFound|Devices/i.test(msg)
-              ? 'No camera was found on this device.'
-              : `Couldn’t start the camera coach: ${msg}`,
-        );
+        setError(cameraErrorText(e));
         setPhase('error');
       }
     })();

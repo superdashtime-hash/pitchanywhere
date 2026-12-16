@@ -2,10 +2,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import type { AnalyzerKind } from '@/data/cameraExercises';
 import { createAnalyzer } from '@/lib/pose/analyzers';
 import { cameraFit } from '@/lib/pose/geometry';
 import type { Landmark, PoseFrame } from '@/lib/pose/geometry';
+import { PoseStabilizer } from '@/lib/pose/stabilizer';
+import { combineSets, type TrackKind } from '@/lib/pose/workout';
 
 interface P { cx?: number; bend?: number; stance?: number; liftL?: number; liftR?: number; valgusL?: number; valgusR?: number; armSwing?: number; torsoScale?: number; hipTilt?: number }
 /** Front-view synthetic pose. bend = knee flexion (deg from straight). */
@@ -33,7 +34,7 @@ function pose(o: P): PoseFrame {
   }
   return { image: img, world: wld };
 }
-function run(kind: AnalyzerKind, secs: number, f: (t: number) => P) {
+function run(kind: TrackKind, secs: number, f: (t: number) => P) {
   const an = createAnalyzer(kind, 1);
   for (let t = 0; t <= secs * 1000; t += 33) an.update(pose(f(t)), t);
   return an.summary();
@@ -110,4 +111,138 @@ test('camera fills the screen only when head and feet stay visible', () => {
   assert.equal(cameraFit(3 / 4, 9 / 19.5), 'cover'); // portrait phone: trims the sides a little
   assert.equal(cameraFit(4 / 3, 16 / 9), 'contain'); // laptop: filling would cut off head and feet
   assert.equal(cameraFit(4 / 3, 9 / 19.5), 'contain'); // landscape camera on an upright phone: too much lost
+});
+
+/** Camera-like input: 30 fps with jitter, through the stabilizer, with an optional fault per frame. */
+function film(kind: TrackKind, secs: number, f: (t: number) => P, fault: (frame: PoseFrame, t: number) => PoseFrame | null = (x) => x) {
+  const an = createAnalyzer(kind, 1);
+  const st = new PoseStabilizer(1);
+  let seed = 1;
+  const jitter = () => ((seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5) * 0.004;
+  let lost = 0;
+  for (let t = 0; t <= secs * 1000; t += 33) {
+    const raw = pose(f(t));
+    raw.image.forEach((l) => { l.x += jitter(); l.y += jitter(); });
+    if (!an.update(st.update(fault(raw, t), t), t).tracking) lost++;
+  }
+  return { ...an.summary(), lost };
+}
+const taps = (hz: number, crossed = 0) => (t: number): P => {
+  const ph = (t / 1000) * hz * 2 * Math.PI;
+  return { bend: 30, stance: 0.09 - crossed, liftL: Math.max(0, s(ph)) * 0.06, liftR: Math.max(0, -s(ph)) * 0.06, armSwing: 0.05 * s(ph) };
+};
+const swapLegs = (fr: PoseFrame): PoseFrame => {
+  const sw = (a: Landmark[]) => { const b = [...a]; for (const [l, r] of [[25, 26], [27, 28], [29, 30], [31, 32]]) [b[l], b[r]] = [a[r], a[l]]; return b; };
+  return { image: sw(fr.image), world: fr.world && sw(fr.world) };
+};
+const hide = (fr: PoseFrame, i: number): PoseFrame => ({ ...fr, image: fr.image.map((l, k) => (k === i ? { ...l, x: 0.5, y: 0.5, visibility: 0.1 } : l)) });
+
+test('fast feet: keeps up with 7 taps a second', () => {
+  const r = film('quick-feet', 10, taps(3.5));
+  assert.ok(r.reps >= 65 && r.reps <= 72, `reps ${r.reps}`);
+});
+
+test('standing still is never counted as taps', () => {
+  assert.equal(film('quick-feet', 10, () => ({ bend: 20 })).reps, 0);
+});
+
+test('crossed legs: left and right mixed up for a few frames changes nothing', () => {
+  const clean = film('quick-feet', 10, taps(1.5));
+  const mixed = film('quick-feet', 10, taps(1.5), (fr, t) => (t > 1000 && t % 900 < 130 ? swapLegs(fr) : fr));
+  assert.ok(Math.abs(mixed.reps - clean.reps) <= 1, `${mixed.reps} vs ${clean.reps}`);
+});
+
+test('crossed legs: an ankle hidden behind the other leg does not lose the player', () => {
+  const clean = film('quick-feet', 10, taps(1.5));
+  const hidden = film('quick-feet', 10, taps(1.5), (fr, t) => (t > 1000 && t % 1000 < 170 ? hide(fr, 27) : fr));
+  assert.equal(hidden.lost, 0);
+  assert.ok(Math.abs(hidden.reps - clean.reps) <= 4, `${hidden.reps} vs ${clean.reps}`);
+});
+
+test('blur: a few lost frames are bridged, but leaving the picture is noticed', () => {
+  assert.equal(film('quick-feet', 6, taps(1.5), (fr, t) => (t > 1000 && t % 1000 < 130 ? null : fr)).lost, 0);
+  assert.ok(film('quick-feet', 6, taps(1.5), (fr, t) => (t > 3000 ? null : fr)).lost > 70);
+});
+
+test('turning round: a lasting left/right change is accepted', () => {
+  const st = new PoseStabilizer(1);
+  const p = pose({});
+  for (let t = 0; t < 1000; t += 33) st.update(p, t);
+  let out: PoseFrame | null = null;
+  for (let t = 1023; t < 2500; t += 33) out = st.update(swapLegs(p), t);
+  assert.ok(Math.abs(out!.image[27].x - p.image[28].x) < 0.01);
+});
+
+test('squats: counts full ones and asks for more depth on shallow ones', () => {
+  const full = film('squats', 12, (t) => ({ bend: 45 - 45 * Math.cos((t / 2000) * 2 * Math.PI) }));
+  assert.ok(full.reps >= 5 && full.reps <= 6, `reps ${full.reps}`);
+  const half = film('squats', 12, (t) => ({ bend: 25 - 25 * Math.cos((t / 2000) * 2 * Math.PI) }));
+  assert.equal(half.reps, 0);
+  assert.ok(ids(half).includes('squat-deeper'));
+});
+
+test('plank: times the hold from the side and flags low hips', () => {
+  const plank = (hipY: number): PoseFrame => {
+    const img: Landmark[] = Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.6, z: 0, visibility: 0.2 }));
+    [[11, 0.25, 0.55], [23, 0.5, hipY], [25, 0.63, 0.59], [27, 0.78, 0.63]].forEach(([i, x, y]) => { img[i] = { x, y, z: 0, visibility: 0.9 }; });
+    return { image: img };
+  };
+  const hold = (hipY: number) => {
+    const an = createAnalyzer('plank', 1);
+    for (let t = 0; t <= 8000; t += 33) an.update(t < 6000 ? plank(hipY) : pose({}), t);
+    return an.summary();
+  };
+  const good = hold(0.59);
+  assert.ok(good.bestHoldMs! > 5800 && good.bestHoldMs! < 6100, `held ${good.bestHoldMs}`);
+  assert.deepEqual(good.issues, []);
+  assert.ok(ids(hold(0.66)).includes('hips-low'));
+});
+
+test('workouts: notices when the player stops, and is happy while they move', () => {
+  const moving = film('movement', 12, taps(1));
+  assert.ok(moving.score > 98);
+  assert.equal(moving.reps, 0);
+  const still = film('movement', 12, () => ({ bend: 20 }));
+  assert.deepEqual(ids(still), ['keep-moving']);
+  assert.ok(still.score < 40, `score ${still.score}`);
+});
+
+test('workouts: sets combine by time in view', () => {
+  const c = combineSets([
+    { reps: 10, score: 90, trackedMs: 30000, issues: [{ id: 'still-arms', count: 1 }] },
+    { reps: 5, score: 50, trackedMs: 10000, issues: [{ id: 'still-arms', count: 1 }, { id: 'stiff-knees', count: 3 }] },
+  ]);
+  assert.deepEqual(c, { reps: 15, score: 80, trackedMs: 40000, issues: [{ id: 'stiff-knees', count: 3 }, { id: 'still-arms', count: 2 }] });
+  assert.equal(combineSets([]).score, 0);
+});
+
+const raise = (fr: PoseFrame, l: number, r: number): PoseFrame => {
+  fr.image[25].y = fr.image[23].y + 0.16 * (1 - l);
+  fr.image[26].y = fr.image[24].y + 0.16 * (1 - r);
+  return fr;
+};
+const highKnees = (top: number) => film('high-knees', 10, () => ({}), (fr, t) => { const ph = (t / 1000) * 2 * Math.PI; return raise(fr, Math.max(0, s(ph)) * top, Math.max(0, -s(ph)) * top); });
+
+test('high knees: counts lifts and spots low ones', () => {
+  const good = highKnees(0.95);
+  assert.ok(good.reps >= 18 && good.reps <= 21, `reps ${good.reps}`);
+  assert.ok(good.score >= 90, `score ${good.score}`);
+  const low = highKnees(0.5);
+  assert.ok(ids(low).includes('low-knees'));
+  assert.ok(low.score < 20, `score ${low.score}`);
+});
+
+const jumps = (bend: number, valgus: number) => film('jump-landing', 12, (t) => {
+  const ph = t % 2000;
+  const air = ph < 400 ? Math.sin((ph / 400) * Math.PI) * 0.1 : 0;
+  const land = ph >= 400 && ph < 900;
+  return { liftL: air, liftR: air, bend: land ? bend : 10, valgusL: land ? valgus : 0, valgusR: land ? valgus : 0 };
+});
+
+test('jump and land: rewards soft landings, flags stiff legs and knees falling in', () => {
+  const soft = jumps(60, 0);
+  assert.ok(soft.reps >= 5 && soft.reps <= 7, `reps ${soft.reps}`);
+  assert.ok(soft.score >= 90, `score ${soft.score}`);
+  assert.ok(ids(jumps(5, 0)).includes('loud-landing'));
+  assert.ok(ids(jumps(60, 0.05)).includes('knees-in'));
 });

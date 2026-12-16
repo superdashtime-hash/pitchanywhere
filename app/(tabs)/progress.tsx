@@ -8,7 +8,12 @@ import { categoryMeta, COLORS, skillMeta } from '@/constants/options';
 import { DRILL_MAP } from '@/data/drills';
 import { CAMERA_MAP, ISSUE_ADVICE } from '@/data/cameraExercises';
 import { AccountButton } from '@/components/AccountButton';
-import { BADGES, TIERS } from '@/data/skillTree';
+import { AssessmentCard } from '@/components/camera/AssessmentCard';
+import { CameraRun, type RunResult } from '@/components/camera/CameraRun';
+import { unlockAudio } from '@/lib/feedback';
+import { enterFullscreen } from '@/lib/fullscreen';
+import { challengeTracking } from '@/lib/pose/workout';
+import { BADGES, TIERS, type Challenge } from '@/data/skillTree';
 import { useAppState } from '@/hooks/useAppState';
 import { computeStreaks, currentTier, earnedBadges, localDate, skillMeters, totals } from '@/lib/progress';
 import { FadeIn } from '@/components/anim';
@@ -17,6 +22,18 @@ import type { IconName } from '@/components/ui';
 export default function Progress() {
   const { progress, completeChallenge, resetProgress, ready, setup, setSetup } = useAppState();
   const [confirmReset, setConfirmReset] = useState(false);
+  const [attempt, setAttempt] = useState<Challenge | null>(null);
+  /** After a camera attempt: the result, or a question when only the player knows how it went. */
+  const [outcome, setOutcome] = useState<{ id: string; text: string; ask: boolean } | null>(null);
+
+  const onAttempt = (c: Challenge) => ([result]: RunResult[]) => {
+    setAttempt(null);
+    const { goal } = challengeTracking(c.id);
+    if (!goal) return setOutcome({ id: c.id, text: 'Did you do it?', ask: true });
+    const reps = result?.summary.reps ?? 0;
+    if (reps >= goal) completeChallenge(c.id);
+    setOutcome({ id: c.id, text: reps >= goal ? `${reps} in ${result.seconds} seconds. Challenge done!` : `The camera counted ${reps} of ${goal}. Go again!`, ask: false });
+  };
 
   const t = useMemo(() => totals(progress), [progress]);
   const streaks = useMemo(() => computeStreaks(progress.sessions), [progress.sessions]);
@@ -41,6 +58,13 @@ export default function Progress() {
 
   return (
     <Screen>
+      {attempt && (
+        <CameraRun
+          steps={[{ ...challengeTracking(attempt.id), id: attempt.id, title: attempt.title, how: attempt.detail, repLabel: 'taps', seconds: challengeTracking(attempt.id).seconds ?? null }]}
+          onDone={onAttempt(attempt)}
+          onClose={() => setAttempt(null)}
+        />
+      )}
       <View className="flex-row items-start justify-between gap-2">
         <View className="flex-1">
           <Header eyebrow="Progress" title={tierInfo.tier.name} subtitle={tierInfo.tier.tagline} />
@@ -103,6 +127,8 @@ export default function Progress() {
         <Text className="text-[11px] text-ink-soft">Every completed drill adds a point to each skill it trains.</Text>
       </Card>
 
+      <AssessmentCard formChecks={progress.formChecks} />
+
       {/* Skill progression tree */}
       <View className="gap-2">
         <SectionTitle>Skill tree</SectionTitle>
@@ -139,14 +165,15 @@ export default function Progress() {
                 {tier.challenges.map((c) => {
                   const done = progress.completedChallenges.includes(c.id);
                   return (
+                    <View key={c.id} className="gap-2">
+                    <View className="flex-row items-center gap-2">
                     <Pressable
-                      key={c.id}
                       disabled={!unlocked || done}
                       onPress={() => completeChallenge(c.id)}
                       accessibilityRole="checkbox"
                       aria-checked={done}
                       aria-disabled={!unlocked}
-                      className={`flex-row items-start gap-2 rounded-xl p-2 ${unlocked ? 'bg-ink/60' : 'opacity-50'}`}
+                      className={`flex-1 flex-row items-start gap-2 rounded-xl p-2 ${unlocked ? 'bg-ink/60' : 'opacity-50'}`}
                     >
                       <Ionicons name={done ? 'checkmark-circle' : unlocked ? 'ellipse-outline' : 'lock-closed-outline'} size={18} color={done ? COLORS.pitch : COLORS.soft} />
                       <View className="flex-1">
@@ -155,13 +182,47 @@ export default function Progress() {
                       </View>
                       <Text className="text-xs font-bold text-amber">+{c.xp}</Text>
                     </Pressable>
+                    {unlocked && !done && (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Try ${c.title} on camera`}
+                        onPress={() => {
+                          unlockAudio();
+                          enterFullscreen();
+                          setOutcome(null);
+                          setAttempt(c);
+                        }}
+                        className="h-11 w-11 items-center justify-center rounded-xl bg-ink-line active:opacity-80"
+                      >
+                        <Ionicons name="videocam" size={18} color={COLORS.white} />
+                      </Pressable>
+                    )}
+                    </View>
+                    {outcome?.id === c.id && (
+                      <View className="flex-row items-center gap-2 px-2">
+                        <Text className="flex-1 text-sm font-semibold text-pitch">{outcome.text}</Text>
+                        {outcome.ask && (
+                          <>
+                            <Button
+                              label="Yes!"
+                              onPress={() => {
+                                completeChallenge(c.id);
+                                setOutcome(null);
+                              }}
+                            />
+                            <Button label="Not yet" variant="secondary" onPress={() => setOutcome(null)} />
+                          </>
+                        )}
+                      </View>
+                    )}
+                    </View>
                   );
                 })}
               </View>
             </View>
           );
         })}
-        <Text className="text-xs text-ink-soft">Tap an unlocked challenge once you’ve nailed it to claim its XP.</Text>
+        <Text className="text-xs text-ink-soft">Try a challenge on camera, or tap it once you’ve nailed it to claim its XP.</Text>
       </View>
 
       <View className="gap-2">
