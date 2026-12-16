@@ -54,6 +54,8 @@ export function cameraByCode(code: string, side: 'phone' | 'tv'): CameraLink {
   const [mine, theirs] = side === 'phone' ? ['offer', 'answer'] : ['answer', 'offer'];
   return {
     send(s) {
+      // Pictures never go through the server.
+      if (s.rtc === 'frame') return;
       void (async () => {
         const { db, fs } = await open();
         const ref = fs.doc(db, 'casts', code, 'camera', mine);

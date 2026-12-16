@@ -4,9 +4,11 @@ import { Platform, View } from 'react-native';
 
 import { LiveCamera } from '@/components/camera/LiveCamera';
 import type { LiveCameraMessage, LiveCameraProps } from '@/components/camera/types';
+import { applyCameraSettings } from '@/hooks/useCameraSettings';
 import { readSignal, type CameraLink } from '@/lib/cast/camera';
+import { readCameraSettings, type CameraSettings } from '@/lib/pose/cameraOptions';
 
-type Target = Pick<LiveCameraProps, 'kind' | 'setKey' | 'active'> & { tv: boolean };
+type Target = Pick<LiveCameraProps, 'kind' | 'setKey' | 'active'> & { tv: boolean; camera?: CameraSettings };
 type Body<T> = T extends unknown ? Omit<T, 'type'> : never;
 
 function post(msg: Body<LiveCameraMessage>) {
@@ -22,7 +24,10 @@ export default function EmbeddedCamera() {
     const yes = Platform.OS === 'web' && new URLSearchParams(window.location.search).get('embed') === '1';
     setEmbedded(yes);
     if (!yes) return;
-    (window as unknown as { __pitchCam?: (t: Target) => void }).__pitchCam = setTarget;
+    (window as unknown as { __pitchCam?: (t: Target) => void }).__pitchCam = ({ camera, ...t }) => {
+      if (camera) applyCameraSettings(readCameraSettings(camera));
+      setTarget(t);
+    };
     post({ event: 'mounted' });
   }, []);
 

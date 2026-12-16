@@ -35,6 +35,8 @@ export const KEYS = {
   setup: 'pitchanywhere.setup.v1',
   settings: 'pitchanywhere.settings.v1',
   trainer: 'pitchanywhere.trainer.v1',
+  /** Camera choices for this device. */
+  camera: 'pitchanywhere.camera.v1',
   /** The TV this phone last sent to. */
   tvCode: 'pitchanywhere.tvCode.v1',
   /** This device's own code, when it is the TV. */

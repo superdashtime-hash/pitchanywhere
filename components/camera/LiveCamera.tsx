@@ -1,7 +1,8 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 
 import { COLORS } from '@/constants/options';
+import { useCameraSettings } from '@/hooks/useCameraSettings';
 import { WEB_APP_URL } from '@/lib/cast/url';
 
 import type { LiveCameraMessage, LiveCameraProps } from './types';
@@ -14,12 +15,15 @@ export function LiveCamera(props: LiveCameraProps) {
   const latest = useRef(props);
   latest.current = props;
   const { kind, setKey, active, tv } = props;
+  const camera = useCameraSettings();
+  const options = useRef(camera);
+  options.current = camera;
 
   const send = () => {
     const p = latest.current;
-    web.current?.injectJavaScript(`window.__pitchCam && window.__pitchCam(${JSON.stringify({ kind: p.kind, setKey: p.setKey, active: p.active, tv: Boolean(p.tv) })}); true;`);
+    web.current?.injectJavaScript(`window.__pitchCam && window.__pitchCam(${JSON.stringify({ kind: p.kind, setKey: p.setKey, active: p.active, tv: Boolean(p.tv), camera: options.current })}); true;`);
   };
-  useEffect(send, [kind, setKey, active, tv]);
+  useEffect(send, [kind, setKey, active, tv, camera]);
   // The picture is in the WebView but the link to the TV is out here, so pass its messages on.
   useEffect(() => tv?.listen((signal) => web.current?.injectJavaScript(`window.__pitchTv && window.__pitchTv(${JSON.stringify(signal)}); true;`)), [tv]);
   useEffect(() => {
@@ -44,11 +48,13 @@ export function LiveCamera(props: LiveCameraProps) {
     else if (msg.event === 'frame') p.onFrame(msg.frame, msg.summary, msg.setKey);
   };
 
+  // Only for opening; later changes are sent as messages, so the page isn't loaded again.
+  const [first] = useState(() => encodeURIComponent(JSON.stringify(camera)));
   if (permission !== 'granted') return null;
   return (
     <WebView
       ref={web}
-      source={{ uri: `${WEB_APP_URL}/camera/live?embed=1` }}
+      source={{ uri: `${WEB_APP_URL}/camera/live?embed=1&camera=${first}` }}
       onMessage={onMessage}
       onError={() => latest.current.onStatus('error', 'The camera coach couldn’t load. Check your internet connection.')}
       javaScriptEnabled

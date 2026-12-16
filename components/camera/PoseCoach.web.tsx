@@ -4,6 +4,7 @@ import { Pressable, Text, useWindowDimensions, View } from 'react-native';
 import { Ionicons } from '@/components/Icon';
 import { Button } from '@/components/ui';
 import { COLORS } from '@/constants/options';
+import { useCameraSettings, useCameraZoom } from '@/hooks/useCameraSettings';
 import { useCast, useCastView } from '@/hooks/useCast';
 import { useFullscreen } from '@/hooks/useFullscreen';
 import { useShareCamera } from '@/hooks/useShareCamera';
@@ -15,6 +16,7 @@ import { PoseStabilizer } from '@/lib/pose/stabilizer';
 import { cameraErrorText, drawSkeleton, openTracker } from '@/lib/pose/tracker';
 import { say } from '@/lib/voice';
 
+import { CameraSettingsButton } from './CameraSettings';
 import { MEDIAPIPE_VERSION, type PoseCoachProps } from './types';
 
 type Phase = 'loading' | 'error' | 'countdown' | 'live';
@@ -38,6 +40,12 @@ export function PoseCoach({ exercise, onFinish, onCancel }: PoseCoachProps) {
   const { camera: tv } = useCast();
   const [open, setOpen] = useState<MediaStream | null>(null);
   const share = useShareCamera(open, tv);
+  const options = useCameraSettings();
+  const look = useRef(options);
+  look.current = options;
+  useCameraZoom(open, options.zoom);
+  /** While the camera settings are open the check waits, then starts over. */
+  const adjusting = useRef(false);
   /** Milliseconds left of the countdown or the set, for the TV's clock. */
   const left = useRef(COUNTDOWN_MS);
 
@@ -66,7 +74,7 @@ export function PoseCoach({ exercise, onFinish, onCancel }: PoseCoachProps) {
 
     (async () => {
       try {
-        const { stream: s, landmarker } = await openTracker((opened) => {
+        const { stream: s, landmarker } = await openTracker(look.current, (opened) => {
           stream = opened;
           // Closed while the permission prompt or the model was still loading.
           if (cancelled) opened.getTracks().forEach((t) => t.stop());
@@ -77,9 +85,9 @@ export function PoseCoach({ exercise, onFinish, onCancel }: PoseCoachProps) {
         video.muted = true;
         await video.play();
         const aspect = (video.videoWidth || 640) / (video.videoHeight || 480);
-        const analyzer = createAnalyzer(exercise.id, aspect);
+        let analyzer = createAnalyzer(exercise.id, aspect);
         const stabilizer = new PoseStabilizer(aspect);
-        const t0 = performance.now();
+        let t0 = performance.now();
         let liveStart = 0;
         let lastCueId = '';
         let lastSpoken = 0;
@@ -100,6 +108,15 @@ export function PoseCoach({ exercise, onFinish, onCancel }: PoseCoachProps) {
         const loop = () => {
           if (cancelled) return;
           const now = performance.now();
+          if (adjusting.current) {
+            t0 = now;
+            if (liveStart) {
+              liveStart = 0;
+              analyzer = createAnalyzer(exercise.id, aspect);
+              setPhase('countdown');
+              setFrame(null);
+            }
+          }
           const el = now - t0;
           let result: FrameResult | null = null;
           if (video.readyState >= 2 && video.currentTime !== lastVideoTime) {
@@ -131,9 +148,9 @@ export function PoseCoach({ exercise, onFinish, onCancel }: PoseCoachProps) {
                 canvas.height = video.videoHeight;
               }
               const ctx = canvas.getContext('2d');
-              if (ctx) drawSkeleton(ctx, image, canvas.width, canvas.height, result ? result.good : !!image);
+              if (ctx) drawSkeleton(ctx, look.current.skeleton ? image : undefined, canvas.width, canvas.height, result ? result.good : !!image);
             }
-            share.current?.paint({ pose: image, good: result ? result.good : !!image });
+            share.current?.paint({ pose: look.current.skeleton ? image : undefined, mirror: look.current.mirror, good: result ? result.good : !!image });
           }
           // Throttle React updates to ~10 fps.
           if (now - lastUi > 100) {
@@ -164,7 +181,7 @@ export function PoseCoach({ exercise, onFinish, onCancel }: PoseCoachProps) {
       stream?.getTracks().forEach((t) => t.stop());
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [exercise.id]);
+  }, [exercise.id, options.deviceId, options.facing, options.quality]);
 
   if (phase === 'error') {
     return (
@@ -185,7 +202,7 @@ export function PoseCoach({ exercise, onFinish, onCancel }: PoseCoachProps) {
     width: '100%',
     height: '100%',
     objectFit: cameraFit(videoAspect, width / Math.max(1, height - CONTROLS_H)),
-    transform: 'scaleX(-1)',
+    transform: options.mirror ? 'scaleX(-1)' : undefined,
   } as const;
 
   // Text is large on purpose: people read it from 2–3 m away. Cues sit at the top and the
@@ -253,6 +270,16 @@ export function PoseCoach({ exercise, onFinish, onCancel }: PoseCoachProps) {
               </View>
             )}
           </>
+        )}
+        {phase !== 'loading' && (
+          <CameraSettingsButton
+            onOpen={() => {
+              adjusting.current = true;
+            }}
+            onClose={() => {
+              adjusting.current = false;
+            }}
+          />
         )}
       </View>
       <View className="p-2">

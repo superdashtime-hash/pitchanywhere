@@ -3,15 +3,20 @@
  * have to be on the same network). The two only need to swap one message each way to find each other: an offer from the
  * phone and an answer from the TV. The skeleton and ball are sent as numbers and drawn on the TV, so the phone has no
  * second picture to make.
+ *
+ * Some browsers and VPNs block WebRTC. A link that stays on this device or its own cast connection (`frames`) then carries
+ * still pictures instead, a few a second.
  */
 import type { Landmark } from '@/lib/pose/geometry';
 
-export type CameraSignal = { rtc: 'offer'; id: string; sdp: string } | { rtc: 'answer'; id: string; tv: string; sdp: string } | { rtc: 'stop' };
+export type CameraSignal = { rtc: 'offer'; id: string; sdp: string } | { rtc: 'answer'; id: string; tv: string; sdp: string } | { rtc: 'stop' } | { rtc: 'frame'; img: string; paint: string };
 
 /** Carries signals between phone and TV, whichever way they are linked. `listen` returns a function that stops it. */
 export interface CameraLink {
   send(s: CameraSignal): void;
   listen(onSignal: (s: CameraSignal) => void): () => void;
+  /** Whether pictures may go over this link itself. Never for links through a server. */
+  frames?: boolean;
 }
 
 interface BallSpot {
@@ -32,6 +37,8 @@ export interface Paint {
   pose?: Landmark[];
   good: boolean;
   ball?: { trail: BallSpot[]; bursts: BallHit[]; t: number; seen: boolean };
+  /** False when the player turned the mirror off. */
+  mirror?: boolean;
 }
 
 const str = (x: unknown, max: number): x is string => typeof x === 'string' && x.length > 0 && x.length <= max;
@@ -48,6 +55,7 @@ export function readSignal(raw: unknown): CameraSignal | null {
   if (typeof x !== 'object' || x === null) return null;
   const s = x as Record<string, unknown>;
   if (s.rtc === 'stop') return { rtc: 'stop' };
+  if (s.rtc === 'frame') return str(s.img, 400_000) && s.img.startsWith('data:image/jpeg;base64,') && str(s.paint, 20_000) ? { rtc: 'frame', img: s.img, paint: s.paint } : null;
   if (!str(s.id, 40) || !str(s.sdp, 20_000)) return null;
   if (s.rtc === 'offer') return { rtc: 'offer', id: s.id, sdp: s.sdp };
   if (s.rtc === 'answer' && str(s.tv, 40)) return { rtc: 'answer', id: s.id, tv: s.tv, sdp: s.sdp };
@@ -61,6 +69,7 @@ export function packPaint(p: Paint): string {
     p.good ? 1 : 0,
     p.pose?.flatMap((l) => [round(l.x), round(l.y), round(l.visibility ?? 1)]) ?? 0,
     p.ball ? [Math.round(p.ball.t), p.ball.seen ? 1 : 0, p.ball.trail.map((b) => [Math.round(b.t), round(b.x), round(b.y), round(b.r)]), p.ball.bursts.map((b) => [Math.round(b.t), round(b.x), round(b.y), b.area])] : 0,
+    p.mirror === false ? 0 : 1,
   ]);
 }
 
@@ -69,8 +78,9 @@ const nums = (x: unknown, n: number): x is number[] => Array.isArray(x) && x.len
 export function unpackPaint(raw: unknown): Paint | null {
   if (typeof raw !== 'string') return null;
   try {
-    const [good, pose, ball] = JSON.parse(raw) as [unknown, unknown, unknown];
+    const [good, pose, ball, mirror] = JSON.parse(raw) as unknown[];
     const out: Paint = { good: good === 1 };
+    if (mirror === 0) out.mirror = false;
     if (nums(pose, 99)) out.pose = Array.from({ length: 33 }, (_, i) => ({ x: pose[i * 3], y: pose[i * 3 + 1], z: 0, visibility: pose[i * 3 + 2] }));
     if (Array.isArray(ball)) {
       const [t, seen, trail, bursts] = ball as unknown[];
@@ -106,6 +116,42 @@ function gathered(pc: RTCPeerConnection): Promise<void> {
   });
 }
 
+/** Without a single address in it, the browser is keeping them to itself and no connection can be made. */
+const hasAddress = (sdp: string) => sdp.includes('a=candidate:');
+
+const FRAME_MS = 110;
+/** Give the real video this long before sending stills. */
+const FRAMES_AFTER_MS = 2000;
+const FRAME_SIZE = 640;
+
+/** Takes a small picture of the stream now and then. */
+function stills(stream: MediaStream): { take(): string | null; stop(): void } {
+  const video = document.createElement('video');
+  video.muted = true;
+  video.playsInline = true;
+  video.srcObject = stream;
+  video.play().catch(() => {});
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d');
+  return {
+    take() {
+      if (!ctx || video.readyState < 2 || !video.videoWidth) return null;
+      const k = Math.min(1, FRAME_SIZE / Math.max(video.videoWidth, video.videoHeight));
+      const w = Math.round(video.videoWidth * k);
+      const h = Math.round(video.videoHeight * k);
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
+      }
+      ctx.drawImage(video, 0, 0, w, h);
+      return canvas.toDataURL('image/jpeg', 0.55);
+    },
+    stop() {
+      video.srcObject = null;
+    },
+  };
+}
+
 /** Phone side. Offers the picture until a TV takes it, and again when the TV reloads or the connection drops. */
 export function shareCamera(stream: MediaStream, link: CameraLink): { paint(p: Paint): void; stop(): void } {
   let pc: RTCPeerConnection | null = null;
@@ -115,6 +161,7 @@ export function shareCamera(stream: MediaStream, link: CameraLink): { paint(p: P
   let failures = 0;
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let lastPaint: Paint = { good: false };
 
   const again = (ms: number) => {
     clearTimeout(timer);
@@ -125,27 +172,28 @@ export function shareCamera(stream: MediaStream, link: CameraLink): { paint(p: P
     if (stopped) return;
     clearTimeout(timer);
     pc?.close();
-    const mine = new RTCPeerConnection();
-    pc = mine;
-    id = name();
-    answeredBy = '';
-    channel = mine.createDataChannel('paint', { ordered: false, maxRetransmits: 0 });
-    for (const track of stream.getVideoTracks()) mine.addTrack(track, stream);
-    mine.onconnectionstatechange = () => {
-      if (pc !== mine || stopped) return;
-      if (mine.connectionState === 'connected') {
-        failures = 0;
-        clearTimeout(timer);
-      } else if (mine.connectionState === 'disconnected') again(5000);
-      // On networks that keep devices apart it never works, so don't keep trying.
-      else if (mine.connectionState === 'failed' && ++failures < 3) again(1000);
-    };
+    pc = null;
     try {
+      const mine = new RTCPeerConnection();
+      pc = mine;
+      id = name();
+      answeredBy = '';
+      channel = mine.createDataChannel('paint', { ordered: false, maxRetransmits: 0 });
+      for (const track of stream.getVideoTracks()) mine.addTrack(track, stream);
+      mine.onconnectionstatechange = () => {
+        if (pc !== mine || stopped) return;
+        if (mine.connectionState === 'connected') {
+          failures = 0;
+          clearTimeout(timer);
+        } else if (mine.connectionState === 'disconnected') again(5000);
+        // On networks that keep devices apart it never works, so slow down, but notice when that changes.
+        else if (mine.connectionState === 'failed') again(++failures < 3 ? 1000 : 30_000);
+      };
       await mine.setLocalDescription(await mine.createOffer());
       await gathered(mine);
       if (pc === mine && !stopped && mine.localDescription) link.send({ rtc: 'offer', id, sdp: mine.localDescription.sdp });
     } catch {
-      // The workout goes on; the TV just has no picture.
+      // No WebRTC here. Stills, where the link takes them, or a TV without a picture.
     }
   };
 
@@ -158,14 +206,32 @@ export function shareCamera(stream: MediaStream, link: CameraLink): { paint(p: P
   });
   void offer();
 
+  let camera: ReturnType<typeof stills> | null = null;
+  let apartSince = Date.now();
+  const frames = link.frames
+    ? setInterval(() => {
+        if (pc?.connectionState === 'connected') {
+          apartSince = Date.now();
+          return;
+        }
+        if (Date.now() - apartSince < FRAMES_AFTER_MS) return;
+        camera ??= stills(stream);
+        const img = camera.take();
+        if (img) link.send({ rtc: 'frame', img, paint: packPaint(lastPaint) });
+      }, FRAME_MS)
+    : undefined;
+
   return {
     paint(p) {
+      lastPaint = p;
       // Old drawings are worthless, so skip rather than queue.
       if (channel?.readyState === 'open' && channel.bufferedAmount < 20_000) channel.send(packPaint(p));
     },
     stop() {
       stopped = true;
       clearTimeout(timer);
+      clearInterval(frames);
+      camera?.stop();
       unlisten();
       pc?.close();
       link.send({ rtc: 'stop' });
@@ -173,49 +239,89 @@ export function shareCamera(stream: MediaStream, link: CameraLink): { paint(p: P
   };
 }
 
-/** TV side. `onStream` gets null when there is no picture (any more). Returns a function that ends it. */
-export function watchCamera(link: CameraLink, onStream: (s: MediaStream | null) => void, onPaint: (p: Paint) => void): () => void {
+/** Why there is no picture although the phone is sending one. */
+export type CameraTrouble = 'unsupported' | 'hidden' | 'unreachable';
+
+/** How long a connection may take before the TV says something is wrong. */
+const TROUBLE_MS = 12_000;
+
+/** TV side. `onStream` and `onStill` get null when there is no picture (any more). Returns a function that ends it. */
+export function watchCamera(
+  link: CameraLink,
+  on: { stream(s: MediaStream | null): void; still(img: string | null): void; paint(p: Paint): void; trouble(t: CameraTrouble | null): void },
+): () => void {
   const tv = name();
   let pc: RTCPeerConnection | null = null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   const drop = () => {
-    pc?.close();
+    const old = pc;
     pc = null;
-    onStream(null);
+    old?.close();
+    on.stream(null);
+  };
+  const fine = () => {
+    clearTimeout(timer);
+    timer = undefined;
+    on.trouble(null);
   };
   const answer = async (id: string, sdp: string) => {
     drop();
-    const mine = new RTCPeerConnection();
-    pc = mine;
-    let stream: MediaStream | null = null;
-    mine.ontrack = (e) => {
-      stream = e.streams[0] ?? new MediaStream([e.track]);
+    let reason: CameraTrouble = typeof RTCPeerConnection === 'undefined' ? 'unsupported' : hasAddress(sdp) ? 'unreachable' : 'hidden';
+    const report = () => {
+      timer = undefined;
+      on.trouble(reason);
     };
-    mine.ondatachannel = (e) => {
-      e.channel.onmessage = (m) => {
-        const p = unpackPaint(m.data);
-        if (p && pc === mine) onPaint(p);
-      };
-    };
-    mine.onconnectionstatechange = () => {
-      if (pc !== mine) return;
-      if (mine.connectionState === 'connected') onStream(stream);
-      else if (mine.connectionState === 'failed' || mine.connectionState === 'closed') drop();
-    };
+    // Only the first of several tries starts the clock.
+    timer ??= setTimeout(report, reason === 'unreachable' ? TROUBLE_MS : 3000);
     try {
+      const mine = new RTCPeerConnection();
+      pc = mine;
+      let stream: MediaStream | null = null;
+      mine.ontrack = (e) => {
+        stream = e.streams[0] ?? new MediaStream([e.track]);
+      };
+      mine.ondatachannel = (e) => {
+        e.channel.onmessage = (m) => {
+          const p = unpackPaint(m.data);
+          if (p && pc === mine) on.paint(p);
+        };
+      };
+      mine.onconnectionstatechange = () => {
+        if (pc !== mine) return;
+        if (mine.connectionState === 'connected') {
+          fine();
+          on.still(null);
+          on.stream(stream);
+        } else if (mine.connectionState === 'failed' || mine.connectionState === 'closed') drop();
+      };
       await mine.setRemoteDescription({ type: 'offer', sdp });
       await mine.setLocalDescription(await mine.createAnswer());
       await gathered(mine);
-      if (pc === mine && mine.localDescription) link.send({ rtc: 'answer', id, tv, sdp: mine.localDescription.sdp });
+      if (pc !== mine || !mine.localDescription) return;
+      if (!hasAddress(mine.localDescription.sdp)) reason = 'hidden';
+      link.send({ rtc: 'answer', id, tv, sdp: mine.localDescription.sdp });
     } catch {
-      if (pc === mine) drop();
+      drop();
     }
   };
   const unlisten = link.listen((s) => {
     if (s.rtc === 'offer') void answer(s.id, s.sdp);
-    else if (s.rtc === 'stop') drop();
+    else if (s.rtc === 'frame') {
+      if (pc?.connectionState === 'connected') return;
+      fine();
+      on.stream(null);
+      on.still(s.img);
+      const p = unpackPaint(s.paint);
+      if (p) on.paint(p);
+    } else if (s.rtc === 'stop') {
+      fine();
+      on.still(null);
+      drop();
+    }
   });
   return () => {
     unlisten();
+    clearTimeout(timer);
     pc?.close();
     pc = null;
   };

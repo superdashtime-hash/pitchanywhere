@@ -17,6 +17,7 @@ export interface LiveCameraProps {
   setKey: string;
   /** Only analyse while a set is running. */
   active: boolean;
+  /** 'ready' comes again when the player switches to another camera. */
   onStatus: (status: 'ready' | 'error', message?: string) => void;
   onReps: (count: number) => void;
   /** Whether enough of the player is in the picture; sent when it changes, also between sets. */

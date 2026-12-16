@@ -1,6 +1,7 @@
 /** Web only: the camera stream, the MediaPipe models and the drawing on top of the picture. */
 import { OBJECT_MODEL_URL, POSE_MODEL_URLS, VISION_BUNDLE_URL, WASM_URL } from '@/components/camera/types';
 import { COLORS } from '@/constants/options';
+import { videoConstraints, type CameraSettings } from '@/lib/pose/cameraOptions';
 import { SKELETON, type Landmark } from '@/lib/pose/geometry';
 
 type Model = keyof typeof POSE_MODEL_URLS;
@@ -126,13 +127,17 @@ function getLandmarker(): Promise<Landmarker> {
   return landmarkerPromise;
 }
 
-/** Open the front camera and load the model. `onStream` runs as soon as the camera is on, so callers can always turn it off. */
-export async function openTracker(onStream: (s: MediaStream) => void): Promise<{ stream: MediaStream; landmarker: Landmarker }> {
+/** Open the chosen camera and load the model. `onStream` runs as soon as the camera is on, so callers can always turn it off. */
+export async function openTracker(settings: CameraSettings, onStream: (s: MediaStream) => void): Promise<{ stream: MediaStream; landmarker: Landmarker }> {
   if (!navigator.mediaDevices?.getUserMedia) throw new Error('This browser has no camera access. Try Chrome, Safari or Edge over https.');
+  const open = (s: CameraSettings) => navigator.mediaDevices.getUserMedia({ video: videoConstraints(s), audio: false });
   const [stream, landmarker] = await Promise.all([
-    navigator.mediaDevices
-      // 60 fps where the camera has it: twice the samples of a quick foot tap, with less blur.
-      .getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 60 } }, audio: false })
+    open(settings)
+      .catch((e) => {
+        // The exact camera may be unplugged: use any that faces the right way.
+        if (settings.deviceId && /NotFound|Overconstrained/i.test((e as Error)?.name)) return open({ ...settings, deviceId: '' });
+        throw e;
+      })
       .then((s) => {
         onStream(s);
         return s;

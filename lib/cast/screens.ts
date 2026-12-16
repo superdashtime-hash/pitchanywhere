@@ -59,6 +59,7 @@ function cameraOver(post: (data: string) => void): { link: CameraLink; hear: (da
   let offer: CameraSignal | null = null;
   return {
     link: {
+      frames: true,
       send: (s) => post(JSON.stringify(s)),
       listen(onSignal) {
         listeners.add(onSignal);
@@ -69,7 +70,7 @@ function cameraOver(post: (data: string) => void): { link: CameraLink; hear: (da
     hear(data) {
       const s = readSignal(data);
       if (!s) return;
-      if (s.rtc !== 'answer') offer = s.rtc === 'offer' ? s : null;
+      if (s.rtc === 'offer' || s.rtc === 'stop') offer = s.rtc === 'offer' ? s : null;
       listeners.forEach((l) => l(s));
     },
   };
@@ -156,7 +157,7 @@ export function openWindow(onEnd: () => void): ScreenLink {
     camera: {
       ...camera.link,
       send(s) {
-        offer = s.rtc === 'offer' ? JSON.stringify(s) : null;
+        if (s.rtc === 'offer' || s.rtc === 'stop') offer = s.rtc === 'offer' ? JSON.stringify(s) : null;
         camera.link.send(s);
       },
     },

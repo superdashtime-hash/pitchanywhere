@@ -7,6 +7,7 @@ import Svg, { Circle } from 'react-native-svg';
 import { FadeIn, Pop, Pulse } from '@/components/anim';
 import { CastButton } from '@/components/cast/CastButton';
 import { TouchMap } from '@/components/camera/TouchMap';
+import { CameraSettingsSheet } from '@/components/camera/CameraSettings';
 import { WorkoutCamera } from '@/components/camera/WorkoutCamera';
 import { Ionicons } from '@/components/Icon';
 import { PitchDiagram } from '@/components/PitchDiagram';
@@ -75,6 +76,7 @@ export default function Train() {
   const [showDiagram, setShowDiagram] = useState(false);
 
   const [camera, setCamera] = useState(false);
+  const [cameraOptions, setCameraOptions] = useState(false);
   const [onCamera, setOnCamera] = useState<{ key: string; frame: FrameResult } | null>(null);
   const cameraSession = useRef(0);
   const cameraSets = useRef(new Map<string, { blockIdx: number; summary: AnalyzerSummary }>());
@@ -490,6 +492,8 @@ export default function Train() {
           <Text className="text-center text-xs leading-4 text-ink-soft">
             Prop your phone 2–3 m away, facing you. {counted > 0 ? `The camera counts your reps in ${counted} of ${activePlan.blocks.length} drill${activePlan.blocks.length === 1 ? '' : 's'}. ` : ''}{activePlan.blocks.some((b) => followsBall(trackingFor(b.drillId).kind)) ? 'It also follows the ball and maps your touches. ' : ''}{counted < activePlan.blocks.length ? 'Add other reps yourself during the rests. ' : ''}Video is never uploaded or saved.
           </Text>
+          <Button label="Camera settings" icon="settings-outline" variant="ghost" onPress={() => setCameraOptions(true)} />
+          {cameraOptions && <CameraSettingsSheet onClose={() => setCameraOptions(false)} />}
         </View>
       )}
       <View className="flex-row gap-2">

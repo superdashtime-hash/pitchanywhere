@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 
+import { useCameraSettings, useCameraZoom } from '@/hooks/useCameraSettings';
 import { useShareCamera } from '@/hooks/useShareCamera';
 import { BallFinder } from '@/lib/ball/finder';
 import { tapToPicture } from '@/lib/ball/tracker';
@@ -23,6 +24,10 @@ export function LiveCamera(props: LiveCameraProps) {
   const finderRef = useRef<BallFinder | null>(null);
   const [open, setOpen] = useState<MediaStream | null>(null);
   const share = useShareCamera(open, props.tv);
+  const options = useCameraSettings();
+  const look = useRef(options);
+  look.current = options;
+  useCameraZoom(open, options.zoom);
 
   useEffect(() => {
     let cancelled = false;
@@ -31,7 +36,7 @@ export function LiveCamera(props: LiveCameraProps) {
 
     (async () => {
       try {
-        const { stream: s, landmarker } = await openTracker((opened) => {
+        const { stream: s, landmarker } = await openTracker(look.current, (opened) => {
           stream = opened;
           // Closed while the permission prompt or the model was still loading.
           if (cancelled) opened.getTracks().forEach((t) => t.stop());
@@ -127,11 +132,11 @@ export function LiveCamera(props: LiveCameraProps) {
             }
             const ctx = canvas.getContext('2d');
             if (ctx) {
-              drawSkeleton(ctx, pose?.image, canvas.width, canvas.height, good);
-              if (finder) drawBall(ctx, canvas.height, trail, bursts, vt, fix !== null);
+              drawSkeleton(ctx, look.current.skeleton ? pose?.image : undefined, canvas.width, canvas.height, good);
+              if (finder && look.current.ball) drawBall(ctx, canvas.height, trail, bursts, vt, fix !== null);
             }
           }
-          share.current?.paint({ pose: pose?.image, good, ball: finder ? { trail, bursts, t: vt, seen: fix !== null } : undefined });
+          share.current?.paint({ pose: look.current.skeleton ? pose?.image : undefined, good, mirror: look.current.mirror, ball: finder && look.current.ball ? { trail, bursts, t: vt, seen: fix !== null } : undefined });
         };
         raf = requestAnimationFrame(loop);
       } catch (e) {
@@ -145,15 +150,16 @@ export function LiveCamera(props: LiveCameraProps) {
       stream?.getTracks().forEach((t) => t.stop());
       finderRef.current = null;
     };
-  }, []);
+    // Another camera or picture size means opening it again.
+  }, [options.deviceId, options.facing, options.quality]);
 
   const fit = cameraFit(videoAspect, box.w / box.h);
   const onTap = (e: { clientX: number; clientY: number; currentTarget: HTMLElement }) => {
     const r = e.currentTarget.getBoundingClientRect();
-    const at = tapToPicture({ x: e.clientX - r.left, y: e.clientY - r.top }, { w: r.width, h: r.height }, videoAspect, fit);
+    const at = tapToPicture({ x: options.mirror ? e.clientX - r.left : r.right - e.clientX, y: e.clientY - r.top }, { w: r.width, h: r.height }, videoAspect, fit);
     if (at) finderRef.current?.teach(at.x, at.y);
   };
-  const picture = { position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: fit, transform: 'scaleX(-1)' } as const;
+  const picture = { position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: fit, transform: options.mirror ? 'scaleX(-1)' : undefined } as const;
   const measure = (v: HTMLVideoElement) => setVideoAspect((v.videoWidth || 4) / (v.videoHeight || 3));
   return (
     <View className="flex-1 overflow-hidden bg-black" onLayout={(e) => setBox({ w: e.nativeEvent.layout.width, h: Math.max(1, e.nativeEvent.layout.height) })}>

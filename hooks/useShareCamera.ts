@@ -6,7 +6,7 @@ import { shareCamera, type CameraLink } from '@/lib/cast/camera';
 export function useShareCamera(stream: MediaStream | null, tv: CameraLink | null | undefined) {
   const share = useRef<ReturnType<typeof shareCamera> | null>(null);
   useEffect(() => {
-    if (!stream || !tv || typeof RTCPeerConnection === 'undefined') return;
+    if (!stream || !tv) return;
     const s = shareCamera(stream, tv);
     share.current = s;
     return () => {

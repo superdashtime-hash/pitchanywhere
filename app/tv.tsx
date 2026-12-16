@@ -8,7 +8,7 @@ import { TvLive, useUnit, type TvLayout } from '@/components/cast/TvLive';
 import { TvPicture } from '@/components/cast/TvPicture';
 import { COLORS } from '@/constants/options';
 import { useFullscreen } from '@/hooks/useFullscreen';
-import type { CameraLink } from '@/lib/cast/camera';
+import type { CameraLink, CameraTrouble } from '@/lib/cast/camera';
 import { cameraByCode, watchCode } from '@/lib/cast/cloud';
 import { isCode, newCode, prettyCode } from '@/lib/cast/code';
 import { listen } from '@/lib/cast/screens';
@@ -20,6 +20,12 @@ import { KEYS, loadJSON, saveJSON } from '@/lib/storage';
 
 const WAKE_TAG = 'pitchanywhere-tv';
 
+const TROUBLE: Record<CameraTrouble, string> = {
+  unsupported: 'This TV’s browser can’t show the camera picture. A laptop or another device with a newer browser can.',
+  hidden: 'A browser is hiding its network address, so the camera picture can’t get through. Turn off any VPN. In Brave, set “WebRTC IP handling policy” to Default in the privacy settings.',
+  unreachable: 'The camera picture can’t reach this TV. Put phone and TV on the same Wi-Fi (not a guest network) and turn off any VPN.',
+};
+
 /** The big-screen side of casting: open this page on a TV, or let the phone open it there. */
 export default function Tv() {
   const [mode, setMode] = useState<'screen' | 'window' | 'code' | null>(null);
@@ -30,6 +36,8 @@ export default function Tv() {
   const [camera, setCamera] = useState<CameraLink | null>(null);
   /** Width by height of the camera picture, when there is one. */
   const [aspect, setAspect] = useState<number | null>(null);
+  const [trouble, setTrouble] = useState<CameraTrouble | null>(null);
+  const { u } = useUnit();
   const { width, height } = useWindowDimensions();
   const first = useRef(true);
 
@@ -92,14 +100,19 @@ export default function Tv() {
       {camera && got && !lost && (
         <View
           className="absolute overflow-hidden bg-black"
-          style={layout === 'over' ? { top: 0, bottom: 0, left: 0, right: 0 } : wide ? { top: 0, bottom: 0, left: 0, width: along } : { top: 0, left: 0, right: 0, height: along }}
+          style={!along ? { top: 0, bottom: 0, left: 0, right: 0, opacity: aspect && live ? 1 : 0 } : wide ? { top: 0, bottom: 0, left: 0, width: along } : { top: 0, left: 0, right: 0, height: along }}
         >
-          <TvPicture link={camera} fit={layout === 'over' && cameraFit(aspect ?? 1, width / height) === 'cover' ? 'cover' : 'contain'} onAspect={setAspect} />
+          <TvPicture link={camera} fit={layout === 'over' && cameraFit(aspect ?? 1, width / height) === 'cover' ? 'cover' : 'contain'} onAspect={setAspect} onTrouble={setTrouble} />
         </View>
       )}
       {mode === null ? null : got && !lost ? (
         <View className="flex-1" style={wide ? { marginLeft: along } : { marginTop: along }}>
           <Show view={got.view} since={Math.max(0, now - got.since)} layout={layout} />
+          {live && trouble && !aspect && (
+            <Text className="text-center font-bold text-amber" style={{ fontSize: 22 * u, lineHeight: 30 * u, paddingHorizontal: 48 * u, paddingBottom: 20 * u }}>
+              {TROUBLE[trouble]}
+            </Text>
+          )}
         </View>
       ) : (
         <Waiting

@@ -10,6 +10,7 @@ import type { AnalyzerSummary, FrameResult } from '@/lib/pose/analyzers';
 import { followsBall, type Tracking } from '@/lib/pose/workout';
 import { say } from '@/lib/voice';
 
+import { CameraSettingsButton } from './CameraSettings';
 import { LiveCamera } from './LiveCamera';
 import { BallSeenLine, BarButton, CameraError, CameraLoading, CameraModal, CueBar, FullscreenButton, SeenLine, Tile, TouchStrip, WALK_BACK_MS } from './parts';
 import type { BallStatus } from './types';
@@ -47,6 +48,7 @@ export function CameraRun({ steps, onDone, onClose }: { steps: RunStep[]; onDone
   const [phase, setPhase] = useState<'get-set' | 'live'>('get-set');
   const [elapsed, setElapsed] = useState(0);
   const [paused, setPaused] = useState(false);
+  const [adjusting, setAdjusting] = useState(false);
   const [live, setLive] = useState<{ key: string; frame: FrameResult } | null>(null);
   const { height } = useWindowDimensions();
   const { camera: tv } = useCast();
@@ -60,7 +62,7 @@ export function CameraRun({ steps, onDone, onClose }: { steps: RunStep[]; onDone
 
   const step = steps[idx];
   const key = `${idx}-${step.id}`;
-  const running = status === 'ready' && !paused;
+  const running = status === 'ready' && !paused && !adjusting;
 
   const restartClock = () => {
     clock.current = { elapsed: 0, last: Date.now() };
@@ -177,6 +179,10 @@ export function CameraRun({ steps, onDone, onClose }: { steps: RunStep[]; onDone
             setStatus(s);
             if (s === 'error') setError(message ?? 'The camera couldn’t start.');
             else {
+              // Also after switching cameras: a score from two cameras wouldn't be fair, so this one starts over.
+              setPhase('get-set');
+              setLive(null);
+              summary.current = { key: '', value: NOTHING };
               restartClock();
               say(`${step.title}. ${step.how}`);
             }
@@ -212,6 +218,7 @@ export function CameraRun({ steps, onDone, onClose }: { steps: RunStep[]; onDone
             <BallSeenLine ball={ball} />
           </View>
         )}
+        {status === 'ready' && <CameraSettingsButton onOpen={() => setAdjusting(true)} onClose={() => setAdjusting(false)} />}
       </View>
       <View className="flex-row gap-2 p-2">
         <Button className="flex-1" label={paused ? 'Resume' : 'Pause'} icon={paused ? 'play' : 'pause'} variant="secondary" disabled={status !== 'ready'} onPress={() => setPaused(!paused)} />

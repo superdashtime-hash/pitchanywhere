@@ -106,3 +106,10 @@ test('only proper camera signals are read', () => {
   assert.deepEqual(readSignal({ rtc: 'stop' }), { rtc: 'stop' });
   for (const bad of [null, 'hello', {}, { rtc: 'offer', id: 'a' }, { rtc: 'answer', id: 'a', sdp: 'x' }, { ...offer, sdp: 'x'.repeat(20_001) }]) assert.equal(readSignal(bad), null);
 });
+
+test('still pictures are only read when they are pictures', () => {
+  const frame = { rtc: 'frame', img: 'data:image/jpeg;base64,AAAA', paint: packPaint({ good: true, mirror: false }) } as const;
+  assert.deepEqual(readSignal(JSON.stringify(frame)), frame);
+  assert.deepEqual(unpackPaint(frame.paint), { good: true, mirror: false });
+  for (const img of ['', 'https://example.com/x.jpg', 'data:text/html,hi', 'data:image/jpeg;base64,' + 'A'.repeat(400_000)]) assert.equal(readSignal({ ...frame, img }), null);
+});

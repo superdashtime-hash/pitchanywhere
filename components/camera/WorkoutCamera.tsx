@@ -11,6 +11,7 @@ import { followsBall, trackingFor } from '@/lib/pose/workout';
 import type { SessionPlan } from '@/lib/types';
 import { say } from '@/lib/voice';
 
+import { CameraSettingsButton } from './CameraSettings';
 import { LiveCamera } from './LiveCamera';
 import { BallSeenLine, BarButton, CameraError, CameraLoading, CameraModal, CueBar, FullscreenButton, RoundButton, SeenLine, Tile, TouchStrip, WALK_BACK_MS } from './parts';
 import type { BallStatus } from './types';
@@ -42,6 +43,9 @@ export function WorkoutCamera({
   const [seen, setSeen] = useState(false);
   const [ball, setBall] = useState<BallStatus>('off');
   const [live, setLive] = useState<{ key: string; frame: FrameResult } | null>(null);
+  /** Counts camera switches: a new camera starts a new score for the set, next to the old one. */
+  const [opened, setOpened] = useState(0);
+  const adjusting = useRef<{ resume: boolean } | null>(null);
   const spoken = useRef({ id: '', at: 0 });
   const { height } = useWindowDimensions();
   const { camera: tv } = useCast();
@@ -51,7 +55,7 @@ export function WorkoutCamera({
   const next = plan.blocks[state.blockIdx + 1];
   const nextDrill = state.phase === 'transition' && next ? DRILL_MAP[next.drillId] : undefined;
   const { kind, countsReps } = trackingFor(block.drillId);
-  const setKey = `${state.blockIdx}-${state.setIdx}-${session}`;
+  const setKey = `${state.blockIdx}-${state.setIdx}-${session}.${opened}`;
   const working = state.phase === 'work';
   const resting = state.phase === 'rest' || state.phase === 'transition';
   const frame = working && live?.key === setKey ? live.frame : null;
@@ -99,7 +103,12 @@ export function WorkoutCamera({
           onStatus={(s, message) => {
             setStatus(s);
             if (s === 'error') setError(message ?? 'The camera couldn’t start.');
-            else w.start(WALK_BACK_MS);
+            else {
+              setOpened((n) => n + 1);
+              // With the settings open it starts when they close.
+              if (adjusting.current) adjusting.current.resume = true;
+              else w.start(WALK_BACK_MS);
+            }
           }}
           onReps={(n) => {
             if (countsReps) w.addRep(n);
@@ -144,6 +153,18 @@ export function WorkoutCamera({
               </View>
             )}
           </View>
+        )}
+        {status === 'ready' && (
+          <CameraSettingsButton
+            onOpen={() => {
+              adjusting.current = { resume: state.running };
+              w.pause();
+            }}
+            onClose={() => {
+              if (adjusting.current?.resume) w.start(WALK_BACK_MS);
+              adjusting.current = null;
+            }}
+          />
         )}
       </View>
 
