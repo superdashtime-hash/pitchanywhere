@@ -4,7 +4,7 @@ import { test } from 'node:test';
 
 import { BallTracker, metreInPicture } from '@/lib/ball/tracker';
 import { ADULT, bodyShape, fitLengths, J, toFeet, typicalLengths, validBody } from '@/lib/form/body';
-import { buildClip, joint, untangle, type RawFrame, type Vec } from '@/lib/form/clip';
+import { buildClip, joint, jumpHeights, untangle, type RawFrame, type Vec } from '@/lib/form/clip';
 import { Body, critique, flights } from '@/lib/form/critique';
 import { drawBody, makeScene, MeshBuilder, STRIDE } from '@/lib/form/mesh';
 import { pack, unpack } from '@/lib/form/pack';
@@ -217,6 +217,19 @@ test('jump: measures height and tells soft landings from stiff ones', () => {
   assert.ok(!ids(good).includes('f-landing') && !ids(good).includes('f-knees-in'), ids(good).join());
   assert.ok(ids(critique(build(film(8, jumps(18, 0))), { move: 'jump' })).includes('f-landing'));
   assert.ok(ids(critique(build(film(8, jumps(70, 0.12))), { move: 'jump' })).includes('f-knees-in'));
+});
+
+test('jump: feet that seem to rise while the hips sink are not a jump', () => {
+  const rise = Array.from({ length: 30 }, (_, i) => (i > 8 && i < 20 ? 0.2 : 0));
+  assert.ok(jumpHeights(rise, rise.map((x) => x * 0.9), 30).some((x) => x > 0.1));
+  assert.ok(jumpHeights(rise, rise.map((x) => -x * 2), 30).every((x) => x === 0));
+  assert.ok(jumpHeights(Array.from({ length: 90 }, (_, i) => (i > 8 && i < 80 ? 0.2 : 0)), rise, 30).every((x) => x === 0));
+});
+
+test('squat: feet outside the picture are not judged', () => {
+  const r = critique(build(film(8, squats(100), { fault: (f) => ({ ...f, image: f.image!.map((l, i) => (i >= 29 ? { ...l, y: l.y + 0.12 } : l)) }) })), { move: 'squat' });
+  assert.ok(!r.findings.some((f) => f.id === 'f-heels'));
+  assert.ok(r.notes.some((n) => /feet weren’t/.test(n)));
 });
 
 test('jump: a child gets a child’s goal', () => {

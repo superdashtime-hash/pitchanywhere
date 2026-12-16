@@ -107,18 +107,13 @@ export class Body {
     const d = deg(yaw(J.lShoulder, J.rShoulder) - yaw(J.lHip, J.rHip));
     return Math.abs(((d + 540) % 360) - 180);
   }
-  /** How far the knee falls inside the straight line from hip to ankle, as an angle. Positive = inwards. */
+  /** How far the knee sits inside the middle between hip and ankle, as an angle of the leg. Positive = inwards. */
   kneeIn(f: number, s: Side) {
     const k = SIDES[s];
     const left = cross([0, 1, 0], this.facing(f));
     const inward = s === 'left' ? times(left, -1) : left;
-    const hip = this.at(f, k.hip);
-    const ankle = this.at(f, k.ankle);
-    const knee = this.at(f, k.knee);
-    const leg = take(ankle, hip);
-    const u = clamp((hip[1] - knee[1]) / Math.max(0.05, hip[1] - ankle[1]), 0, 1);
-    const off = dot(take(knee, add(hip, times(leg, u))), inward);
-    return deg(Math.atan2(off, size(leg) / 2));
+    const off = dot(take(this.at(f, k.knee), halfway(this.at(f, k.hip), this.at(f, k.ankle))), inward);
+    return deg(Math.asin(clamp(off / (legLength(this.c.lengths) / 2), -1, 1)));
   }
   /** Lowest point of a foot above the floor. */
   footHeight = (f: number, s: Side) => Math.min(this.at(f, SIDES[s].heel)[1], this.at(f, SIDES[s].toe)[1]) - 0.02;
@@ -400,6 +395,7 @@ function squat(b: Body): Part {
     return b.ms(f - a) / 1000;
   });
   const deep = p.age === '35plus' ? 85 : 92;
+  const feetSeen = Math.min(...[J.lHeel, J.rHeel, J.lToe, J.rToe].map((j) => c.sure[j])) > 0.6;
   const findings = [
     judge({
       id: 'f-depth', value: depth, lo: deep, hi: Infinity, slack: 45, show: degrees, weight: 1.3, frame: low, joints: [J.lHip, J.rHip, J.lKnee, J.rKnee],
@@ -411,7 +407,7 @@ function squat(b: Body): Part {
       good: 'Chest stays up', high: ['Lift your chest', 'Keep your chest up and brace your stomach. Reaching your arms forward helps.'],
       why: Math.abs(long) > 0.04 ? `Your thighs are ${long > 0 ? 'long' : 'short'} for your trunk, so ${long > 0 ? 'more' : 'less'} lean is normal for you.` : undefined, drillId: 'tempo-squats',
     }),
-    judge({
+    feetSeen && judge({
       id: 'f-heels', value: Math.max(0, rise - flat), lo: -Infinity, hi: 0.035, slack: 0.05, show: (v) => lengthText(v, p), frame: low, joints: [J.lHeel, J.rHeel],
       good: 'Heels stay down', high: ['Keep your heels down', 'Your weight rolls onto your toes. Spread it over the whole foot; loosening your calves helps.'], drillId: 'tempo-squats',
     }),
@@ -419,8 +415,8 @@ function squat(b: Body): Part {
       id: 'f-even-legs', value: gap, lo: -Infinity, hi: 10, slack: 16, show: degrees, frame: low, joints: [J.lKnee, J.rKnee],
       good: 'Even on both legs', high: ['Use both legs evenly', 'One knee bends more than the other. Press the floor away with both feet.'], drillId: 'split-lunges',
     }),
-  ];
-  const notes: string[] = [];
+  ].filter((x) => x !== false);
+  const notes: string[] = feetSeen ? [] : ['Your feet weren’t fully in the picture, so your heels couldn’t be checked.'];
   if (front) {
     const worst = BOTH.reduce((m, s) => (b.kneeIn(low, s) > b.kneeIn(low, m) ? s : m));
     findings.push(

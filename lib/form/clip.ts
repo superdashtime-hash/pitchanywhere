@@ -225,6 +225,25 @@ const TREE: [number, number, keyof BoneLengths][] = [
   [J.lHeel, J.lAnkle, 'heel'], [J.rHeel, J.rAnkle, 'heel'], [J.lToe, J.lAnkle, 'toe'], [J.rToe, J.rAnkle, 'toe'],
 ];
 
+/**
+ * How far both feet are off the floor, from how far they rose in the picture. Only a real jump counts: the hips go up
+ * with the feet and come down within a second. Feet that seem to rise while the player sinks were just misplaced.
+ */
+export function jumpHeights(rise: number[], hips: number[], fps: number): number[] {
+  const out = rise.map(() => 0);
+  const NOISE = 0.03;
+  for (let a = 0; a < rise.length; a++) {
+    if (rise[a] <= NOISE) continue;
+    let b = a;
+    while (b + 1 < rise.length && rise[b + 1] > NOISE) b++;
+    const high = Math.max(...rise.slice(a, b + 1));
+    const lift = Math.max(...hips.slice(a, b + 1)) - Math.min(hips[Math.max(0, a - 1)], hips[Math.min(hips.length - 1, b + 1)]);
+    if ((b - a + 1) / fps < 1.1 && lift > 0.4 * high) for (let i = a; i <= b; i++) out[i] = rise[i] - NOISE;
+    a = b;
+  }
+  return out;
+}
+
 export interface BuildOptions {
   aspect: number;
   body: BodyProfile;
@@ -344,15 +363,18 @@ export function buildClip(raw: RawFrame[], { aspect, body, standUntil = -Infinit
   });
   const originX = median(at.map((_, i) => ((curves[J.lHip].ix[i + stillAt.length] + curves[J.rHip].ix[i + stillAt.length]) / 2) * aspect));
 
+  const air = jumpHeights(
+    at.map((_, i) => (floor[i + stillAt.length] - footY[i + stillAt.length]) / metre[i + stillAt.length]),
+    at.map((_, i) => -(curves[J.lHip].iy[i + stillAt.length] + curves[J.rHip].iy[i + stillAt.length]) / 2 / metre[i + stillAt.length]),
+    fps,
+  );
   const joints = new Float32Array(n * JOINT_COUNT * 3);
   for (let i = 0; i < n; i++) {
     const f = i + stillAt.length;
     const p = poses[f];
-    const off = (floor[f] - footY[f]) / metre[f];
-    const inAir = Math.max(0, off - 0.03); // Small differences are tracking noise, not hops.
     const lowest = Math.min(...[J.lHeel, J.rHeel, J.lToe, J.rToe].map((j) => p[j][1])) - 0.02;
     const hipX = (((curves[J.lHip].ix[f] + curves[J.rHip].ix[f]) / 2) * aspect - originX) / metre[f];
-    const move: Vec = [hipX, inAir - lowest, 0];
+    const move: Vec = [hipX, air[i] - lowest, 0];
     p.forEach((v, j) => joints.set(add(v, move), (i * JOINT_COUNT + j) * 3));
   }
 
@@ -380,6 +402,8 @@ export function buildClip(raw: RawFrame[], { aspect, body, standUntil = -Infinit
     }
   }
 
-  const sure = FROM_LANDMARK.map((ids) => moving.filter((f) => ids.every((i) => (f.image![i].visibility ?? 1) > 0.5)).length / Math.max(1, raw.filter((f) => f.t > standUntil).length));
+  // The model also guesses joints outside the picture. Those don't count as seen.
+  const clearly = (l: Landmark) => (l.visibility ?? 1) > 0.5 && l.y < 1 && l.y > 0 && l.x > 0 && l.x < 1;
+  const sure = FROM_LANDMARK.map((ids) => moving.filter((f) => ids.every((i) => clearly(f.image![i]))).length / Math.max(1, raw.filter((f) => f.t > standUntil).length));
   return { fps, n, joints, ball, ballR, lengths, body, sure, seenFps: Math.round(seenFps) };
 }

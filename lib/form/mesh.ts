@@ -148,7 +148,9 @@ export function drawBody(m: MeshBuilder, { clip: c, shape: s }: Scene, f: number
     [J.rShoulder, J.rElbow, J.rWrist, J.rHip, J.rKnee, J.rAnkle, J.rHeel, J.rToe, -1],
   ]) {
     const outward = times(topSide, out);
-    m.ball(P(sh), s.upperArm * 1.32, SHIRT, true);
+    m.ball(P(sh), s.upperArm * 1.22, SHIRT, true);
+    // From the neck out to the shoulder, so the joint doesn't stick out of the trunk.
+    m.limb(add(chest, times(up, 0.02)), P(sh), up, s.upperArm, [[0, 1.5], [0.6, 1.4], [1, 1.16]], () => SHIRT);
     m.limb(P(sh), P(el), outward, s.upperArm, UPPER_ARM, (u) => (u < 0.55 ? SHIRT : SKIN));
     m.limb(P(el), P(wr), outward, s.forearm, FOREARM, () => SKIN, 0.9);
     const hand = unit(take(P(wr), P(el)));

@@ -8,7 +8,7 @@ import { tapToPicture } from '@/lib/ball/tracker';
 import { canSee, createAnalyzer, type Analyzer } from '@/lib/pose/analyzers';
 import { cameraFit } from '@/lib/pose/geometry';
 import { PoseStabilizer } from '@/lib/pose/stabilizer';
-import { cameraErrorText, drawBall, drawSkeleton, openTracker, playerReader } from '@/lib/pose/tracker';
+import { cameraErrorText, drawBall, drawSkeleton, newPictures, openTracker, playerReader } from '@/lib/pose/tracker';
 import { followsBall } from '@/lib/pose/workout';
 
 import type { BallStatus, LiveCameraProps } from './types';
@@ -56,7 +56,7 @@ export function LiveCamera(props: LiveCameraProps) {
         let reps = 0;
         let last = performance.now();
         let lastUi = 0;
-        let lastVideoTime = -1;
+        const fresh = newPictures(video);
         let seen: boolean | null = null;
         let ballStatus: BallStatus | null = null;
         let ballSeenAt = -Infinity;
@@ -69,8 +69,9 @@ export function LiveCamera(props: LiveCameraProps) {
         const loop = () => {
           if (cancelled) return;
           raf = requestAnimationFrame(loop);
-          if (video.readyState < 2 || video.currentTime === lastVideoTime) return;
-          lastVideoTime = video.currentTime;
+          // The camera's clock, not ours: touches show up as changes of speed, so timing has to be exact.
+          const vt = fresh();
+          if (vt === null) return;
           const now = performance.now();
           const dt = Math.min(500, now - last);
           last = now;
@@ -81,8 +82,6 @@ export function LiveCamera(props: LiveCameraProps) {
             seen = good;
             p.onSeen(good);
           }
-          // The camera's clock, not ours: touches show up as changes of speed, so timing has to be exact.
-          const vt = video.currentTime * 1000;
           const follow = followsBall(p.kind);
           if (follow) finderRef.current ??= new BallFinder();
           const finder = follow ? finderRef.current : null;

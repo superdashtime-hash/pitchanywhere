@@ -128,6 +128,35 @@ async function create(): Promise<Landmarker> {
   };
 }
 
+interface FrameInfo {
+  mediaTime: number;
+}
+type FrameVideo = HTMLVideoElement & { requestVideoFrameCallback?: (cb: (now: number, info: FrameInfo) => void) => number };
+
+/**
+ * Tells new camera pictures from ones already seen, with the camera's own time for each in ms. A camera's
+ * `currentTime` runs on between pictures in some browsers, so on its own it makes one picture look like several.
+ */
+export function newPictures(video: HTMLVideoElement): () => number | null {
+  const v = video as FrameVideo;
+  let latest = -1;
+  let given = -1;
+  if (v.requestVideoFrameCallback) {
+    const next = (_: number, info: FrameInfo) => {
+      latest = info.mediaTime * 1000;
+      if (v.srcObject) v.requestVideoFrameCallback!(next);
+    };
+    v.requestVideoFrameCallback(next);
+  }
+  return () => {
+    if (video.readyState < 2) return null;
+    const t = v.requestVideoFrameCallback ? latest : video.currentTime * 1000;
+    if (t === given || t < 0) return null;
+    given = t;
+    return t;
+  };
+}
+
 /** Reads the player's pose from each frame. When someone else was picked up, everything but the player's spot is hidden for a moment, so the model finds them again. */
 export function playerReader(landmarker: Landmarker, stabilizer: PoseStabilizer) {
   let cover: HTMLCanvasElement | null = null;

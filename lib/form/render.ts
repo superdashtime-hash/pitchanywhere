@@ -26,7 +26,7 @@ precision highp float;
 in vec3 n; in vec3 c; in vec3 w; in float g; uniform vec3 eye; uniform float flat_; uniform vec3 glowCol; out vec4 o;
 void main(){
   if (flat_ > 0.5) { o = vec4(0.0, 0.0, 0.0, 0.38); return; }
-  vec3 N = normalize(n), V = normalize(eye - w), S = normalize(vec3(-0.45, 1.0, 0.55));
+  vec3 N = normalize(n), V = normalize(eye - w), S = normalize(V * 0.75 + vec3(-0.35, 1.0, 0.2)); // The light walks along with the viewer.
   if (dot(N, V) < 0.0) N = -N;
   float sun = max(0.0, dot(N, S)), sky = 0.5 + 0.5 * N.y, rim = pow(1.0 - max(0.0, dot(N, V)), 3.0);
   float shine = pow(max(0.0, dot(N, normalize(S + V))), 34.0) * 0.16;
@@ -87,7 +87,7 @@ export class BodyView {
     private canvas: HTMLCanvasElement,
     private clip: Clip,
   ) {
-    const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, preserveDrawingBuffer: false });
+    const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, stencil: true });
     if (!gl) throw new Error('This browser can’t show 3D.');
     this.gl = gl;
     this.scene = makeScene(clip);
@@ -155,7 +155,7 @@ export class BodyView {
 
     gl.viewport(0, 0, w, h);
     gl.clearColor(0.04, 0.07, 0.13, 1);
-    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
     gl.enable(gl.DEPTH_TEST);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
@@ -177,11 +177,17 @@ export class BodyView {
     gl.bindVertexArray(this.bodyArray);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
     gl.bufferData(gl.ARRAY_BUFFER, this.mesh.data.subarray(0, this.mesh.length), gl.DYNAMIC_DRAW);
-    // The shadow first. Each spot is only darkened once, because a second hit is no closer.
-    gl.depthFunc(gl.LESS);
+    // The shadow first. The stencil makes sure each spot is only darkened once.
+    gl.depthFunc(gl.LEQUAL);
     if (eye.pitch > -0.02) {
+      gl.enable(gl.STENCIL_TEST);
+      gl.stencilFunc(gl.EQUAL, 0, 255);
+      gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR);
+      gl.depthMask(false);
       gl.uniform1f(u('flat_'), 1);
       gl.drawArrays(gl.TRIANGLES, 0, this.mesh.length / STRIDE);
+      gl.depthMask(true);
+      gl.disable(gl.STENCIL_TEST);
     }
     gl.uniform1f(u('flat_'), 0);
     gl.drawArrays(gl.TRIANGLES, 0, this.mesh.length / STRIDE);

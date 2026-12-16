@@ -13,9 +13,9 @@ import { cue } from '@/lib/feedback';
 import { buildClip } from '@/lib/form/clip';
 import { critique } from '@/lib/form/critique';
 import { study, type Shot } from '@/lib/form/study';
-import { bodyVisible, cameraFit, visibleSide } from '@/lib/pose/geometry';
+import { bodyVisible, cameraFit, L, visibleSide } from '@/lib/pose/geometry';
 import { PoseStabilizer } from '@/lib/pose/stabilizer';
-import { cameraErrorText, drawSkeleton, openTracker, playerReader } from '@/lib/pose/tracker';
+import { cameraErrorText, drawSkeleton, newPictures, openTracker, playerReader } from '@/lib/pose/tracker';
 import { uid } from '@/lib/random';
 import { say } from '@/lib/voice';
 
@@ -103,7 +103,8 @@ export function FormRecorder({ move, foot, body, experience, onDone, onCancel }:
         let shots: Shot[] = [];
         let pending = 0;
         let standUntil = 0;
-        let lastFrame = -1;
+        const fresh = newPictures(video);
+        let clock = 0;
         let lastLook = 0;
         let lastUi = 0;
         let inView = false;
@@ -168,15 +169,17 @@ export function FormRecorder({ move, foot, body, experience, onDone, onCancel }:
             shots = [];
             go('find');
           }
-          const t = video.currentTime * 1000;
-          if (video.readyState >= 2 && video.currentTime !== lastFrame) {
-            lastFrame = video.currentTime;
+          const t = fresh();
+          if (t !== null) {
+            clock = t;
             if (at === 'still' || at === 'go') keep(t);
-            // While recording, the phone's time goes to taking pictures; the skeleton is only there to show it works.
+            // While recording, the phone's time goes to taking pictures. The real tracking comes afterwards.
             if (at !== 'go' || now - lastLook > 130) {
               lastLook = now;
               const pose = read(video, now);
-              inView = bodyVisible(pose?.image) || visibleSide(pose?.image) !== null;
+              const im = pose?.image;
+              const feet = im && [L.lHeel, L.rHeel, L.lFoot, L.rFoot].filter((i) => im[i].y < 1 && im[i].x > 0 && im[i].x < 1).length >= 3;
+              inView = Boolean(feet) && (bodyVisible(im) || visibleSide(im) !== null);
               const canvas = canvasRef.current;
               if (canvas) {
                 if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
@@ -184,9 +187,9 @@ export function FormRecorder({ move, foot, body, experience, onDone, onCancel }:
                   canvas.height = video.videoHeight;
                 }
                 const ctx = canvas.getContext('2d');
-                if (ctx) drawSkeleton(ctx, look.current.skeleton ? pose?.image : undefined, canvas.width, canvas.height, inView);
+                if (ctx) drawSkeleton(ctx, look.current.skeleton && at !== 'go' ? pose?.image : undefined, canvas.width, canvas.height, inView);
               }
-              onTv.current?.paint({ pose: look.current.skeleton ? pose?.image : undefined, good: inView, mirror: look.current.mirror });
+              onTv.current?.paint({ pose: look.current.skeleton && at !== 'go' ? pose?.image : undefined, good: inView, mirror: look.current.mirror });
             }
           }
           const gone = now - since;
@@ -201,7 +204,7 @@ export function FormRecorder({ move, foot, body, experience, onDone, onCancel }:
               shots = [];
               go('find');
             } else if (gone > STILL_MS) {
-              standUntil = t;
+              standUntil = clock;
               go('ready');
               say(`Get ready. ${move.task}`);
             }
@@ -291,7 +294,7 @@ export function FormRecorder({ move, foot, body, experience, onDone, onCancel }:
           <View className="absolute inset-x-3 top-3 flex-row items-center justify-between">
             <View className="flex-row items-center gap-2 rounded-xl bg-ink/80 px-4 py-2">
               <View className="h-4 w-4 rounded-full bg-rose" />
-              <Text className="text-xl font-black text-white">Recording</Text>
+              <Text className={`text-xl font-black ${seen ? 'text-white' : 'text-amber'}`}>{seen ? 'Recording' : 'Step back'}</Text>
             </View>
             <View className="rounded-xl bg-ink/80 px-4 py-2">
               <Text className="text-5xl font-black text-white" style={{ fontVariant: ['tabular-nums'] }}>

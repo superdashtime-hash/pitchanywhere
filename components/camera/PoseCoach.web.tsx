@@ -13,7 +13,7 @@ import { canFullscreen, enterFullscreen, exitFullscreen } from '@/lib/fullscreen
 import { createAnalyzer, type FrameResult } from '@/lib/pose/analyzers';
 import { cameraFit } from '@/lib/pose/geometry';
 import { PoseStabilizer } from '@/lib/pose/stabilizer';
-import { cameraErrorText, drawSkeleton, openTracker, playerReader } from '@/lib/pose/tracker';
+import { cameraErrorText, drawSkeleton, newPictures, openTracker, playerReader } from '@/lib/pose/tracker';
 import { say } from '@/lib/voice';
 
 import { CameraSettingsButton } from './CameraSettings';
@@ -92,7 +92,7 @@ export function PoseCoach({ exercise, onFinish, onCancel }: PoseCoachProps) {
         let lastCueId = '';
         let lastSpoken = 0;
         let lastUi = 0;
-        let lastVideoTime = -1;
+        const fresh = newPictures(video);
         setPhase('countdown');
         setOpen(s);
 
@@ -119,8 +119,7 @@ export function PoseCoach({ exercise, onFinish, onCancel }: PoseCoachProps) {
           }
           const el = now - t0;
           let result: FrameResult | null = null;
-          if (video.readyState >= 2 && video.currentTime !== lastVideoTime) {
-            lastVideoTime = video.currentTime;
+          if (fresh() !== null) {
             const pose = readPlayer(video, now);
             const image = pose?.image;
             const canvas = canvasRef.current;
