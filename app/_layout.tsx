@@ -5,9 +5,10 @@ import { StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
 import { vars } from 'nativewind';
 import { useEffect, useMemo, type ReactNode } from 'react';
-import { Platform, View } from 'react-native';
+import { Platform, Pressable, Text, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import { Ionicons } from '@/components/Icon';
 import { COLORS } from '@/constants/options';
 import { AppStateProvider, useAppState } from '@/hooks/useAppState';
 import { AuthProvider } from '@/hooks/useAuth';
@@ -23,6 +24,24 @@ function Paint({ children }: { children: ReactNode }) {
   }, [painted]);
   if (Platform.OS === 'web') return children;
   return <View style={[{ flex: 1 }, vars(painted.vars)]}>{children}</View>;
+}
+
+/** Always there, also when the page was opened straight from a link and there is nothing to go back to. */
+function BackButton() {
+  return (
+    <Pressable
+      testID="back"
+      accessibilityRole="button"
+      accessibilityLabel="Back"
+      hitSlop={10}
+      onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}
+      className="flex-row items-center gap-1 pr-3"
+      style={{ marginLeft: Platform.OS === 'web' ? 12 : 0 }}
+    >
+      <Ionicons name="arrow-back" size={22} color={COLORS.white} />
+      <Text className="text-base font-semibold text-white">Back</Text>
+    </Pressable>
+  );
 }
 
 let launched = false;
@@ -55,7 +74,7 @@ function Shell() {
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="drill/[id]" options={{ title: 'Drill', headerBackTitle: 'Back' }} />
         <Stack.Screen name="camera/[id]" options={{ title: 'Camera form check', headerBackTitle: 'Back' }} />
-        <Stack.Screen name="account" options={{ title: 'Account & sync', headerBackTitle: 'Back' }} />
+        <Stack.Screen name="account" options={{ title: 'Account & sync', headerLeft: () => <BackButton /> }} />
         <Stack.Screen name="profile" options={{ title: 'Profile', headerBackTitle: 'Back' }} />
         <Stack.Screen name="settings" options={{ title: 'Settings', headerBackTitle: 'Back' }} />
         <Stack.Screen name="+not-found" options={{ title: 'Not found' }} />
