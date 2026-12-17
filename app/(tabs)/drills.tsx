@@ -2,8 +2,9 @@ import { Ionicons } from '@/components/Icon';
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 
+import { TabHeader } from '@/components/AccountButton';
 import { DrillCard } from '@/components/DrillCard';
-import { Header, Screen } from '@/components/ui';
+import { Screen } from '@/components/ui';
 import { CATEGORIES, COLORS, SKILLS } from '@/constants/options';
 import { DRILLS } from '@/data/drills';
 import { useAppState } from '@/hooks/useAppState';
@@ -32,7 +33,7 @@ export default function DrillLibrary() {
 
   return (
     <Screen>
-      <Header eyebrow="Drill library" title={`${DRILLS.length} drills, zero excuses`} subtitle="Every drill comes with a makeshift-equipment swap, coaching cues and an animated diagram." />
+      <TabHeader eyebrow="Drill library" title={`${DRILLS.length} drills, zero excuses`} subtitle="Every drill comes with a makeshift-equipment swap, coaching cues and an animated diagram." />
 
       <View className="flex-row items-center gap-2 rounded-xl border border-ink-line bg-ink-card px-3">
         <Ionicons name="search" size={16} color={COLORS.soft} />

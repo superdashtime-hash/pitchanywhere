@@ -8,6 +8,7 @@ import { TvLive, useUnit, type TvLayout } from '@/components/cast/TvLive';
 import { TvPicture } from '@/components/cast/TvPicture';
 import { COLORS } from '@/constants/options';
 import { useFullscreen } from '@/hooks/useFullscreen';
+import { useNight } from '@/hooks/useLook';
 import type { CameraLink, CameraTrouble } from '@/lib/cast/camera';
 import { cameraByCode, watchCode } from '@/lib/cast/cloud';
 import { isCode, newCode, prettyCode } from '@/lib/cast/code';
@@ -28,6 +29,7 @@ const TROUBLE: Record<CameraTrouble, string> = {
 
 /** The big-screen side of casting: open this page on a TV, or let the phone open it there. */
 export default function Tv() {
+  useNight();
   const [mode, setMode] = useState<'screen' | 'window' | 'code' | null>(null);
   const [code, setCode] = useState('');
   const [problem, setProblem] = useState(false);

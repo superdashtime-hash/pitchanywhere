@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Modal, Platform, Pressable, ScrollView, Switch, Text, View } from 'react-native';
+import { Modal, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 
+import { Choice, Toggle } from '@/components/controls';
 import { Ionicons } from '@/components/Icon';
 import { Button } from '@/components/ui';
 import { useSaveQuestion } from '@/components/video/SaveQuestion';
@@ -155,36 +156,5 @@ export function CameraSettingsSheet({ onClose }: { onClose: () => void }) {
         </View>
       </View>
     </Modal>
-  );
-}
-
-function Choice<T extends string>({ title, hint, value, options, onPick }: { title: string; hint?: string; value: string; options: [T, string][]; onPick: (v: T) => void }) {
-  return (
-    <View className="gap-2" accessibilityRole="radiogroup" accessibilityLabel={title}>
-      <Text className="text-sm font-bold text-white">{title}</Text>
-      <View className="flex-row flex-wrap gap-2">
-        {options.map(([id, label]) => (
-          <Pressable
-            key={id}
-            accessibilityRole="radio"
-            aria-checked={value === id}
-            onPress={() => onPick(id)}
-            className={`min-w-24 flex-1 items-center justify-center rounded-xl border px-3 py-2.5 ${value === id ? 'border-pitch bg-pitch/15' : 'border-ink-line bg-ink-card'}`}
-          >
-            <Text className={`text-center text-sm font-semibold ${value === id ? 'text-white' : 'text-slate-200'}`}>{label}</Text>
-          </Pressable>
-        ))}
-      </View>
-      {hint && <Text className="text-xs leading-4 text-ink-soft">{hint}</Text>}
-    </View>
-  );
-}
-
-function Toggle({ label, value, onChange }: { label: string; value: boolean; onChange: (v: boolean) => void }) {
-  return (
-    <View className="flex-row items-center justify-between gap-3">
-      <Text className="flex-1 text-sm font-bold text-white">{label}</Text>
-      <Switch accessibilityLabel={label} value={value} onValueChange={onChange} trackColor={{ true: COLORS.pitch, false: COLORS.line }} thumbColor={COLORS.white} />
-    </View>
   );
 }

@@ -3,8 +3,9 @@ import { useMemo, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
 import { FadeIn } from '@/components/anim';
+import { TabHeader } from '@/components/AccountButton';
 import { Ionicons } from '@/components/Icon';
-import { Button, Card, Chip, DifficultyBadge, Header, Pill, Screen, SectionTitle, formatSeconds, type IconName } from '@/components/ui';
+import { Button, Card, Chip, DifficultyBadge, Pill, Screen, SectionTitle, formatSeconds, type IconName } from '@/components/ui';
 import { CHALLENGES, categoryMeta, COLORS, DURATIONS, EQUIPMENT, SKILLS, SPACES } from '@/constants/options';
 import { DRILL_MAP } from '@/data/drills';
 import { useAppState } from '@/hooks/useAppState';
@@ -16,6 +17,12 @@ import type { EquipmentId, SessionPlan, SkillId } from '@/lib/types';
 const ROLE_LABEL = { warmup: 'Warm-up', main: 'Main', finisher: 'Finisher' } as const;
 
 export default function QuickSetup() {
+  const { profiles } = useAppState();
+  // Someone else playing starts every page over.
+  return <SetupPage key={profiles.active} />;
+}
+
+function SetupPage() {
   const { setup, setSetup, progress, activePlan, settings, setSettings } = useAppState();
   const startWorkout = useStartWorkout();
   const [plan, setPlan] = useState<SessionPlan | null>(null);
@@ -48,7 +55,7 @@ export default function QuickSetup() {
 
   return (
     <Screen>
-      <Header
+      <TabHeader
         eyebrow="PitchAnywhere · AnyBall"
         title="Play anywhere. With anything."
         subtitle="Tell us where you are, what’s lying around and what you want to get better at. We’ll build a session that fits."

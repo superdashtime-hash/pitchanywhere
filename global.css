@@ -2,9 +2,27 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Web: dark page background before React hydrates (GitHub Pages). */
+/* The Night theme with the green accent. Must match lib/look.ts, which replaces these with the player's choice. */
+:root {
+  --pitch: 16 185 129;
+  --ink: 15 23 42;
+  --card: 30 41 59;
+  --line: 51 65 85;
+  --soft: 148 163 184;
+  --white: 248 250 252;
+  --amber: 245 158 11;
+  --rose: 244 63 94;
+  --slate-200: 226 232 240;
+  --slate-300: 203 213 225;
+  --sky-300: 125 211 252;
+  --sky-500: 56 189 248;
+}
+
+/* Web: page background before React hydrates (GitHub Pages). */
 html,
 body {
-  background-color: #0f172a;
+  background-color: rgb(var(--ink));
+}
+html {
   color-scheme: dark;
 }

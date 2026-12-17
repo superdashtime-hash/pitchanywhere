@@ -1,6 +1,6 @@
 /** Web only: the camera stream, the MediaPipe models and the drawing on top of the picture. */
 import { OBJECT_MODEL_URL, POSE_MODEL_URLS, VISION_BUNDLE_URL, WASM_URL } from '@/components/camera/types';
-import { COLORS } from '@/constants/options';
+import { BRIGHT, COLORS } from '@/constants/options';
 import { videoConstraints, type CameraSettings } from '@/lib/pose/cameraOptions';
 import { SKELETON, type Landmark, type PoseFrame } from '@/lib/pose/geometry';
 import type { PoseStabilizer } from '@/lib/pose/stabilizer';
@@ -241,7 +241,7 @@ export function drawSkeleton(ctx: CanvasRenderingContext2D, lm: Landmark[] | und
   }
 }
 
-const AREA_COLORS: Record<string, string> = { foot: COLORS.pitch, shin: COLORS.sky, knee: COLORS.sky, thigh: COLORS.amber, chest: COLORS.rose, shoulder: COLORS.rose, head: '#c084fc' };
+const AREA_COLORS: Record<string, string> = { foot: BRIGHT.pitch, shin: BRIGHT.sky, knee: BRIGHT.sky, thigh: BRIGHT.amber, chest: BRIGHT.rose, shoulder: BRIGHT.rose, head: '#c084fc' };
 
 /** Ring around the ball, the path it took and a burst where it was just touched. Positions in picture heights. */
 export function drawBall(ctx: CanvasRenderingContext2D, h: number, trail: { t: number; x: number; y: number; r: number }[], bursts: { t: number; x: number; y: number; area: string }[], t: number, seen: boolean) {

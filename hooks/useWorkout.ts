@@ -1,13 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { DEFAULT_PACE, type Pace } from '@/lib/customize';
 import { cue } from '@/lib/feedback';
 import type { SessionPlan } from '@/lib/types';
 
 export type Phase = 'ready' | 'prep' | 'work' | 'rest' | 'transition' | 'done';
-
-export const TRANSITION_MS = 10_000;
-/** "Get set" countdown before the first set, to get into position. */
-export const PREP_MS = 5_000;
 
 export interface WorkoutSnapshot {
   phase: Phase;
@@ -41,7 +38,9 @@ function initial(plan: SessionPlan | null): WorkoutSnapshot {
  * Driven by wall-clock deltas so it stays accurate if the JS thread was paused
  * (backgrounded tab / app): overflow time carries into the following phases.
  */
-export function useWorkout(plan: SessionPlan | null, onFinish: (s: WorkoutSnapshot) => void) {
+export function useWorkout(plan: SessionPlan | null, onFinish: (s: WorkoutSnapshot) => void, pace: Pace = DEFAULT_PACE) {
+  const times = useRef(pace);
+  times.current = pace;
   const ref = useRef<WorkoutSnapshot>(initial(plan));
   const [, setVersion] = useState(0);
   const last = useRef(Date.now());
@@ -75,7 +74,7 @@ export function useWorkout(plan: SessionPlan | null, onFinish: (s: WorkoutSnapsh
       } else if (s.phase === 'work') {
         s.completed[s.blockIdx] = true;
         if (s.setIdx < block.sets - 1) enter(s, 'rest', block.restSeconds * 1000);
-        else if (s.blockIdx < plan.blocks.length - 1) enter(s, 'transition', TRANSITION_MS);
+        else if (s.blockIdx < plan.blocks.length - 1) enter(s, 'transition', times.current.next * 1000);
         else {
           s.phase = 'done';
           s.running = false;
@@ -122,7 +121,7 @@ export function useWorkout(plan: SessionPlan | null, onFinish: (s: WorkoutSnapsh
   }, [running, advance, render]);
 
   /** Start or resume. `prepMs` is the get-set time when starting from the beginning. */
-  const start = useCallback((prepMs = PREP_MS) => {
+  const start = useCallback((prepMs = times.current.prep * 1000) => {
     const s = ref.current;
     if (!plan || s.phase === 'done') return;
     if (s.phase === 'ready') enter(s, 'prep', prepMs);

@@ -8,6 +8,7 @@ import { Button, Card, Header, Screen } from '@/components/ui';
 import { COLORS } from '@/constants/options';
 import { useAppState } from '@/hooks/useAppState';
 import { useAuth } from '@/hooks/useAuth';
+import { nameOf } from '@/lib/profiles';
 
 type Mode = 'signin' | 'signup' | 'reset';
 
@@ -45,11 +46,14 @@ function Field(props: {
 
 export default function Account() {
   const auth = useAuth();
-  const { progress, trainer } = useAppState();
+  const { progress, trainer, profiles, openProfile, linkAccount } = useAppState();
+  const { list, active } = profiles;
+  const mine = list.find((p) => p.id === active) ?? list[0];
+  const name = nameOf(mine, list);
   const [mode, setMode] = useState<Mode>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [name, setName] = useState('');
+  const [first, setFirst] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -102,6 +106,16 @@ export default function Account() {
     return (
       <Screen>
         <Header eyebrow="Account" title={u.displayName ? `Hi, ${u.displayName}` : 'You’re signed in'} subtitle={u.email ?? undefined} />
+        {auth.owner && (
+          <Card className="gap-3 border-amber">
+            <Text className="text-base font-bold text-white">This account belongs to {nameOf(auth.owner, list)}</Text>
+            <Text className="text-sm leading-5 text-slate-200">
+              {name} is playing now, so nothing is synced: every player keeps their own account, and their training never mixes. To back up {name}’s training, sign out and sign in with {mine.uid ? 'their own account' : 'another account'}.
+            </Text>
+            <Button label={`Switch to ${nameOf(auth.owner, list)}`} icon="swap-horizontal" onPress={() => void openProfile(auth.owner!.id)} />
+          </Card>
+        )}
+        {!auth.owner && (
         <FadeIn>
           <Card className="gap-3">
             <View className="flex-row items-center gap-3">
@@ -121,13 +135,14 @@ export default function Account() {
             <Button label="Sync now" icon="sync" variant="secondary" disabled={auth.sync === 'syncing'} onPress={() => void auth.syncNow()} />
           </Card>
         </FadeIn>
+        )}
         <Button label="Sign out" icon="log-out-outline" variant="ghost" onPress={() => void run(auth.signOut)} />
         <Text className="text-center text-xs text-ink-soft">Signing out keeps a copy of your data on this device.</Text>
 
         {deleting ? (
           <Card className="gap-3 border-rose">
             <Text className="text-sm font-bold text-white">Delete account</Text>
-            <Text className="text-sm text-slate-300">This permanently deletes your account and everything stored in the cloud. Data on this device stays until you reset it in Progress.</Text>
+            <Text className="text-sm text-slate-300">This permanently deletes your account and everything stored in the cloud. Data on this device stays until you reset it in Settings.</Text>
             <Field label="Confirm your password" value={deletePw} onChangeText={setDeletePw} secure testID="delete-password" />
             <View className="flex-row gap-2">
               <Button className="flex-1" label="Cancel" variant="secondary" onPress={() => setDeleting(false)} />
@@ -160,7 +175,7 @@ export default function Account() {
     if (mode === 'reset') {
       void run(() => auth.resetPassword(email), 'If that email has an account, a reset link is on its way. Check your inbox.');
     } else if (mode === 'signup') {
-      void run(() => auth.signUp(email, password, name));
+      void run(() => auth.signUp(email, password, first));
     } else {
       void run(() => auth.signIn(email, password));
     }
@@ -180,6 +195,16 @@ export default function Account() {
         </Card>
       )}
       <Header eyebrow="Account" title={titles[mode][0]} subtitle={titles[mode][1]} />
+      {mode !== 'reset' && mine.uid ? (
+        <Card className="gap-2">
+          <Text className="text-sm leading-5 text-slate-200">{name}’s training belongs to the account they used before. Sign in with that one to carry on syncing. With a different account you get a new player, so nothing mixes.</Text>
+          <Pressable accessibilityRole="button" onPress={() => linkAccount(active, undefined)} hitSlop={8}>
+            <Text className="text-sm font-semibold text-pitch">Use a different account for {name} instead</Text>
+          </Pressable>
+        </Card>
+      ) : (
+        mode !== 'reset' && list.length > 1 && <Text className="text-sm text-slate-200">This account will be for {name}, who is playing now.</Text>
+      )}
       {mode !== 'reset' && (
         <View className="flex-row rounded-xl bg-ink-card p-1">
           {(['signin', 'signup'] as const).map((m) => (
@@ -199,7 +224,7 @@ export default function Account() {
         </View>
       )}
       <Card className="gap-3">
-        {mode === 'signup' && <Field label="First name (optional)" value={name} onChangeText={setName} testID="name" />}
+        {mode === 'signup' && <Field label="First name (optional)" value={first} onChangeText={setFirst} testID="name" />}
         <Field label="Email" value={email} onChangeText={setEmail} email testID="email" />
         {mode !== 'reset' && <Field label="Password" value={password} onChangeText={setPassword} secure testID="password" onSubmit={submit} />}
         {mode === 'signup' && <Text className="text-xs text-ink-soft">At least 6 characters.</Text>}

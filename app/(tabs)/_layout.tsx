@@ -4,6 +4,8 @@ import type { ColorValue } from 'react-native';
 
 import { COLORS } from '@/constants/options';
 import type { IconName } from '@/components/ui';
+import { useAppState } from '@/hooks/useAppState';
+import { tabMeta, tabsOf } from '@/lib/customize';
 
 function icon(name: IconName, focusedName: IconName) {
   return ({ color, focused, size }: { color: ColorValue; focused: boolean; size: number }) => (
@@ -12,6 +14,7 @@ function icon(name: IconName, focusedName: IconName) {
 }
 
 export default function TabsLayout() {
+  const { settings } = useAppState();
   return (
     <Tabs
       screenOptions={{
@@ -20,13 +23,14 @@ export default function TabsLayout() {
         tabBarInactiveTintColor: COLORS.soft,
         tabBarStyle: { backgroundColor: COLORS.ink, borderTopColor: COLORS.line },
         tabBarLabelStyle: { fontWeight: '600' },
+        sceneStyle: { backgroundColor: COLORS.ink },
       }}
     >
-      <Tabs.Screen name="index" options={{ title: 'Quick Setup', tabBarIcon: icon('flash-outline', 'flash') }} />
-      <Tabs.Screen name="coach" options={{ title: 'Coach', tabBarIcon: icon('person-outline', 'person') }} />
-      <Tabs.Screen name="drills" options={{ title: 'Drills', tabBarIcon: icon('library-outline', 'library') }} />
-      <Tabs.Screen name="train" options={{ title: 'Train', tabBarIcon: icon('stopwatch-outline', 'stopwatch') }} />
-      <Tabs.Screen name="progress" options={{ title: 'Progress', tabBarIcon: icon('trophy-outline', 'trophy') }} />
+      {tabsOf(settings.tabs).map(({ id, shown }) => {
+        const tab = tabMeta(id);
+        // A hidden tab still opens from a link inside the app; only its button is gone.
+        return <Tabs.Screen key={id} name={id} options={{ title: tab.label, tabBarIcon: icon(`${tab.icon}-outline`, tab.icon), ...(shown ? {} : { href: null }) }} />;
+      })}
     </Tabs>
   );
 }

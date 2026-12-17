@@ -1,20 +1,25 @@
 import { useSyncExternalStore } from 'react';
 import { Platform } from 'react-native';
 
+import { currentProfile, scopedKey } from '@/lib/profiles';
 import { KEYS, loadJSON, saveJSON } from '@/lib/storage';
 import { readConsent, type VideoConsent } from '@/lib/video/library';
 
 /**
  * Whether videos of the player may be saved. Null until they have been asked. It is about this device, so it is
- * not part of the synced settings: saying yes on a phone says nothing about a shared computer.
+ * not part of the synced settings: saying yes on a phone says nothing about a shared computer. Every player on the
+ * device answers for themself.
  */
 let current: VideoConsent | null = null;
-let touched = false;
+/** Which answer is being looked up, so a slow one can't replace a newer one. */
+let turn = 0;
+/** Pages shown inside the Android app get the answer from the app. */
+let hosted = false;
 const listeners = new Set<() => void>();
 
 /** Takes over the answer without saving it, for pages shown inside the Android app. */
 export function applyVideoConsent(next: VideoConsent | null) {
-  touched = true;
+  turn += 1;
   current = next;
   listeners.forEach((l) => l());
 }
@@ -22,7 +27,7 @@ export function applyVideoConsent(next: VideoConsent | null) {
 export function setVideoConsent(answer: VideoConsent['answer'], who?: VideoConsent['who']) {
   const next: VideoConsent = { answer, at: Date.now(), ...(who ? { who } : {}) };
   applyVideoConsent(next);
-  void saveJSON(KEYS.videoConsent, next);
+  void saveJSON(scopedKey(KEYS.videoConsent, currentProfile()), next);
   if (Platform.OS !== 'web') return;
   // Inside the Android app the app remembers it.
   (window as unknown as { ReactNativeWebView?: { postMessage: (s: string) => void } }).ReactNativeWebView?.postMessage(JSON.stringify({ type: 'pitchanywhere-consent', consent: next }));
@@ -30,18 +35,25 @@ export function setVideoConsent(answer: VideoConsent['answer'], who?: VideoConse
   if (answer === 'yes') void navigator.storage?.persist?.().catch(() => false);
 }
 
-if (Platform.OS !== 'web' || typeof window !== 'undefined') {
-  let given: string | null = null;
+/** Looks up what this player answered before. Until then nothing is saved. */
+export async function openVideoConsent(profile: string) {
+  if (hosted) return;
+  applyVideoConsent(null);
+  const mine = turn;
+  const saved = await loadJSON<unknown>(scopedKey(KEYS.videoConsent, profile), null);
+  if (mine === turn) applyVideoConsent(readConsent(saved));
+}
+
+if (Platform.OS === 'web' && typeof window !== 'undefined') {
   try {
-    given = Platform.OS === 'web' ? new URLSearchParams(window.location.search).get('consent') : null;
-    if (given) applyVideoConsent(readConsent(JSON.parse(given)));
+    const given = new URLSearchParams(window.location.search).get('consent');
+    if (given) {
+      applyVideoConsent(readConsent(JSON.parse(given)));
+      hosted = true;
+    }
   } catch {
-    given = null;
+    // Not from the app.
   }
-  if (!given)
-    void loadJSON<unknown>(KEYS.videoConsent, null).then((saved) => {
-      if (!touched) applyVideoConsent(readConsent(saved));
-    });
 }
 
 const subscribe = (l: () => void) => {

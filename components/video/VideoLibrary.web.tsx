@@ -7,7 +7,8 @@ import { Ionicons } from '@/components/Icon';
 import { Button, Card, Header, Screen } from '@/components/ui';
 import { COLORS } from '@/constants/options';
 import { setVideoConsent, useVideoConsent } from '@/hooks/useVideoConsent';
-import { bytesText, groupVideos, type VideoInfo } from '@/lib/video/library';
+import { knownProfiles } from '@/lib/profiles';
+import { bytesText, groupVideos, isLeftOver, type VideoInfo } from '@/lib/video/library';
 import { deleteVideos, listVideos, storageProblem, storageSpace, watchVideos, type Space } from '@/lib/video/store';
 
 import { useSaveQuestion } from './SaveQuestion';
@@ -108,6 +109,7 @@ export function VideoLibrary({ group }: { group?: string }) {
                     {new Date(g.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}
                     {g.bytes > 0 ? ` · ${bytesText(g.bytes)}` : ''}
                   </Text>
+                  {isLeftOver(g.videos[0], knownProfiles()) && <Text className="text-xs text-amber">Of a player who was deleted from this device</Text>}
                 </View>
               </View>
               {g.videos.map((v) => (

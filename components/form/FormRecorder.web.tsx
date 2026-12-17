@@ -9,6 +9,7 @@ import { SavingMark, type SavingState } from '@/components/video/SavingMark';
 import { COLORS } from '@/constants/options';
 import { useCameraSettings, useCameraZoom } from '@/hooks/useCameraSettings';
 import { useCast, useCastView } from '@/hooks/useCast';
+import { useNight } from '@/hooks/useLook';
 import { useShareCamera } from '@/hooks/useShareCamera';
 import { cue } from '@/lib/feedback';
 import { buildClip } from '@/lib/form/clip';
@@ -43,6 +44,7 @@ function patchy(shots: Shot[]): boolean {
 
 /** Records one movement, saves the video, studies every picture of it and hands back the 3D result. Only opened after the player agreed to saving. */
 export function FormRecorder({ move, foot, body, experience, onDone, onCancel }: FormRecorderProps) {
+  useNight();
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [phase, setPhase] = useState<Phase>('loading');

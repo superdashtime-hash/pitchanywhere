@@ -5,6 +5,7 @@ import { Platform, View } from 'react-native';
 import { LiveCamera } from '@/components/camera/LiveCamera';
 import type { LiveCameraMessage, LiveCameraProps } from '@/components/camera/types';
 import { applyCameraSettings } from '@/hooks/useCameraSettings';
+import { useNight } from '@/hooks/useLook';
 import { readSignal, type CameraLink } from '@/lib/cast/camera';
 import { readCameraSettings, type CameraSettings } from '@/lib/pose/cameraOptions';
 import { setPlayerHeight } from '@/lib/pose/player';
@@ -18,6 +19,7 @@ function post(msg: Body<LiveCameraMessage>) {
 
 /** Only the camera picture, for the Android app's WebView (see components/camera/LiveCamera.tsx). */
 export default function EmbeddedCamera() {
+  useNight();
   const [embedded, setEmbedded] = useState<boolean | null>(null);
   const [target, setTarget] = useState<Target>({ kind: 'movement', setKey: '', active: false, save: null, tv: false });
 

@@ -1,12 +1,20 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+
+import { Platform, useColorScheme } from 'react-native';
 
 import type { BallStats } from '@/lib/ball/touches';
 import { DRILL_MAP } from '@/data/drills';
+import { setLook, useLook } from '@/hooks/useLook';
+import { openVideoConsent } from '@/hooks/useVideoConsent';
+import { DEFAULT_PACE, VOICE_RATE, type Arrangement, type Pace, type TabId, type VoiceSpeed } from '@/lib/customize';
+import { readHost } from '@/lib/host';
+import { DEFAULT_LOOK, readLook, type Look } from '@/lib/look';
 import { computeStreaks, EMPTY_PROGRESS, localDate, sessionXp } from '@/lib/progress';
+import { EMPTY_CARD, MAIN, readCard, readProfiles, scopedKey, setCurrentProfile, type PlayerCard, type Profiles } from '@/lib/profiles';
 import { uid } from '@/lib/random';
-import { KEYS, loadJSON, saveJSON } from '@/lib/storage';
-import { setSoundEnabled } from '@/lib/feedback';
-import { setVoiceEnabled } from '@/lib/voice';
+import { KEYS, loadJSON, PLAYER_KEYS, removeKey, saveJSON } from '@/lib/storage';
+import { setSoundEnabled, setVibration } from '@/lib/feedback';
+import { setVoiceEnabled, setVoiceRate, stopVoice } from '@/lib/voice';
 import { currentWeek } from '@/lib/improvement';
 import { setPlayerHeight } from '@/lib/pose/player';
 import { generateRegimen, resizeRegimen } from '@/lib/trainer';
@@ -32,10 +40,36 @@ export interface Settings {
   tvRelay: boolean;
   /** Height, weight and so on, once the player has filled it in. */
   body?: BodyProfile;
+  /** Name, picture and so on. */
+  me?: PlayerCard;
+  look?: Look;
+  /** Order of the tabs, and which are hidden. */
+  tabs?: Arrangement;
+  /** The tab the app opens with. */
+  start?: TabId;
+  /** The same for the parts of the Progress page. */
+  cards?: Arrangement;
+  pace?: Pace;
+  voiceSpeed?: VoiceSpeed;
+  vibrate?: boolean;
+  /** Training days a week. Until it is set, the coach program decides. */
+  weeklyGoal?: number;
 }
 
 const DEFAULT_SETUP: SetupPrefs = { space: 'living', equipment: ['soft', 'markers'], minutes: 15, focus: [], challenge: 'balanced' };
-const DEFAULT_SETTINGS: Settings = { sound: true, voice: false, seenIntro: false, camera: true, tvCamera: true, tvRelay: false };
+const NONE: Arrangement = { order: [], hidden: [] };
+const DEFAULT_SETTINGS: Settings = {
+  sound: true, voice: false, seenIntro: false, camera: true, tvCamera: true, tvRelay: false,
+  look: DEFAULT_LOOK, tabs: NONE, start: 'index', cards: NONE, pace: DEFAULT_PACE, voiceSpeed: 'normal', vibrate: true,
+};
+
+/** The parts of the settings that live outside React. */
+function applySettings(s: Settings) {
+  setSoundEnabled(s.sound);
+  setVibration(s.vibrate !== false);
+  setVoiceEnabled(s.voice);
+  setVoiceRate(VOICE_RATE[s.voiceSpeed ?? 'normal'] ?? VOICE_RATE.normal);
+}
 
 export interface TrainerState {
   profile: TrainerProfile | null;
@@ -43,6 +77,28 @@ export interface TrainerState {
 }
 
 const EMPTY_TRAINER: TrainerState = { profile: null, regimen: null };
+
+/** Everything one player has on this device. */
+async function readPlayer(id: string) {
+  const [p, s, a, st, tr] = await Promise.all([
+    loadJSON<ProgressState>(scopedKey(KEYS.progress, id), EMPTY_PROGRESS),
+    loadJSON<SetupPrefs>(scopedKey(KEYS.setup, id), DEFAULT_SETUP),
+    loadJSON<SessionPlan | null>(scopedKey(KEYS.activePlan, id), null),
+    loadJSON<Settings>(scopedKey(KEYS.settings, id), DEFAULT_SETTINGS),
+    loadJSON<TrainerState>(scopedKey(KEYS.trainer, id), EMPTY_TRAINER),
+  ]);
+  return {
+    progress: { ...EMPTY_PROGRESS, ...p },
+    setup: { ...DEFAULT_SETUP, ...s },
+    // Drop stale plans that reference drills removed in an update.
+    plan: a && a.blocks.every((b) => DRILL_MAP[b.drillId]) ? a : null,
+    settings: { ...DEFAULT_SETTINGS, ...st },
+    trainer: { ...EMPTY_TRAINER, ...tr },
+  };
+}
+type Player = Awaited<ReturnType<typeof readPlayer>>;
+
+const START: Profiles = { active: MAIN, list: [{ id: MAIN, me: EMPTY_CARD }] };
 
 /** Everything that syncs to the cloud. */
 export interface SyncedData {
@@ -63,6 +119,19 @@ export interface CompletedSessionInput {
 
 interface AppState {
   ready: boolean;
+  /** Everyone who plays on this device, and who is playing now. */
+  profiles: Profiles;
+  /** The player who is playing now. */
+  me: PlayerCard;
+  setMe: (patch: Partial<PlayerCard>) => void;
+  openProfile: (id: string) => Promise<void>;
+  /** Adds a player and switches to them. `uid`: the account they belong to. */
+  addProfile: (me: PlayerCard, uid?: string) => Promise<void>;
+  /** Deletes a player and their training from this device. Videos stay. The last player can't be deleted. */
+  deleteProfile: (id: string) => Promise<void>;
+  /** Which account a player is backed up to. */
+  linkAccount: (id: string, uid: string | undefined) => void;
+  resetSettings: () => void;
   progress: ProgressState;
   setup: SetupPrefs;
   activePlan: SessionPlan | null;
@@ -87,7 +156,8 @@ interface AppState {
   /** Bumps on every change to synced data (cloud sync watches it). */
   dataVersion: number;
   exportData: () => SyncedData;
-  importData: (d: SyncedData) => void;
+  /** `profile`: whose data it is. Nothing happens when someone else is playing by now. */
+  importData: (d: SyncedData, profile: string) => boolean;
 }
 
 const Ctx = createContext<AppState | null>(null);
@@ -109,85 +179,190 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   setupRef.current = setup;
   const height = settings.body?.heightCm;
   useEffect(() => setPlayerHeight(height && height / 100), [height]);
+  const [profiles, setProfiles] = useState<Profiles>(START);
+  const profilesRef = useRef(profiles);
+  profilesRef.current = profiles;
+  /** Saves something for whoever is playing. */
+  const save = useCallback((key: string, value: unknown) => void saveJSON(scopedKey(key, profilesRef.current.active), value), []);
   const [dataVersion, setDataVersion] = useState(0);
   const bump = useCallback(() => setDataVersion((v) => v + 1), []);
 
+  const changeProfiles = useCallback((next: Profiles, keep = true) => {
+    profilesRef.current = next;
+    setProfiles(next);
+    setCurrentProfile(next.active, next.list.map((p) => p.id));
+    if (keep) void saveJSON(KEYS.profiles, next);
+  }, []);
+
+  /** Puts one player's data on screen. Must run together with making them the active one, or it gets saved for the wrong player. */
+  const show = useCallback((d: Player) => {
+    progressRef.current = d.progress;
+    setProgress(d.progress);
+    setupRef.current = d.setup;
+    setSetupState(d.setup);
+    settingsRef.current = d.settings;
+    setSettingsState(d.settings);
+    applySettings(d.settings);
+    trainerRef.current = d.trainer;
+    setTrainer(d.trainer);
+    setActivePlan(d.plan);
+  }, []);
+
+  const [host, setHost] = useState<ReturnType<typeof readHost>>({});
   useEffect(() => {
     let alive = true;
     (async () => {
-      const [p, s, a, st, tr] = await Promise.all([
-        loadJSON<ProgressState>(KEYS.progress, EMPTY_PROGRESS),
-        loadJSON<SetupPrefs>(KEYS.setup, DEFAULT_SETUP),
-        loadJSON<SessionPlan | null>(KEYS.activePlan, null),
-        loadJSON<Settings>(KEYS.settings, DEFAULT_SETTINGS),
-        loadJSON<TrainerState>(KEYS.trainer, EMPTY_TRAINER),
-      ]);
+      const from = Platform.OS === 'web' ? readHost(window.location.search) : {};
+      // Inside the Android app: videos belong to whoever is playing there.
+      if (from.players) setCurrentProfile(from.players[0], from.players, true);
+      const saved = readProfiles(await loadJSON<unknown>(KEYS.profiles, null));
+      const d = await readPlayer(saved.active);
       if (!alive) return;
-      const merged = { ...DEFAULT_SETTINGS, ...st };
-      setSettingsState(merged);
-      setSoundEnabled(merged.sound);
-      setVoiceEnabled(merged.voice);
-      setProgress({ ...EMPTY_PROGRESS, ...p });
-      setSetupState({ ...DEFAULT_SETUP, ...s });
-      setTrainer({ ...EMPTY_TRAINER, ...tr });
-      // Drop stale plans that reference drills removed in an update.
-      setActivePlan(a && a.blocks.every((b) => DRILL_MAP[b.drillId]) ? a : null);
+      setHost(from);
+      changeProfiles(saved, false);
+      show(d);
+      void openVideoConsent(saved.active);
       setReady(true);
     })();
     return () => {
       alive = false;
     };
-  }, []);
+  }, [changeProfiles, show]);
+
+  // Another tab of the website added or deleted a player. Saving this tab's old list would undo that.
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== KEYS.profiles || !e.newValue) return;
+      const next = readProfiles(JSON.parse(e.newValue));
+      const { active } = profilesRef.current;
+      if (next.list.some((p) => p.id === active)) changeProfiles({ ...next, active }, false);
+      else window.location.reload();
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [changeProfiles]);
+
+  const opening = useRef(0);
+  const openProfile = useCallback(
+    async (id: string) => {
+      const turn = ++opening.current;
+      if (id === profilesRef.current.active) return;
+      const d = await readPlayer(id);
+      if (turn !== opening.current || !profilesRef.current.list.some((p) => p.id === id)) return;
+      stopVoice();
+      changeProfiles({ ...profilesRef.current, active: id });
+      show(d);
+      bump();
+      await openVideoConsent(id);
+    },
+    [changeProfiles, show, bump],
+  );
+
+  const addProfile = useCallback(
+    async (card: PlayerCard, account?: string) => {
+      const id = uid('player');
+      // A new player starts fresh, but the app shouldn't suddenly look different.
+      await saveJSON(scopedKey(KEYS.settings, id), { ...DEFAULT_SETTINGS, look: settingsRef.current.look, me: card });
+      const { active, list } = profilesRef.current;
+      changeProfiles({ active, list: [...list, { id, me: card, ...(account ? { uid: account } : {}) }] });
+      await openProfile(id);
+    },
+    [changeProfiles, openProfile],
+  );
+
+  const deleteProfile = useCallback(
+    async (id: string) => {
+      const others = profilesRef.current.list.filter((p) => p.id !== id);
+      if (!others.length) return;
+      if (profilesRef.current.active === id) await openProfile(others[0].id);
+      const { active, list } = profilesRef.current;
+      if (active === id) return;
+      changeProfiles({ active, list: list.filter((p) => p.id !== id) });
+      await Promise.all(PLAYER_KEYS.map((k) => removeKey(scopedKey(k, id))));
+    },
+    [changeProfiles, openProfile],
+  );
+
+  const linkAccount = useCallback(
+    (id: string, account: string | undefined) => {
+      const { active, list } = profilesRef.current;
+      changeProfiles({ active, list: list.map(({ uid: was, ...p }) => (p.id === id ? { ...p, ...(account ? { uid: account } : {}) } : { ...p, ...(was ? { uid: was } : {}) })) });
+    },
+    [changeProfiles],
+  );
+
+  const coachName = trainer.profile?.name;
+  const me = useMemo(() => readCard(settings.me ?? { name: coachName }), [settings.me, coachName]);
+  // The list keeps a copy, to show everyone without loading all their data.
+  useEffect(() => {
+    if (!ready) return;
+    const { active, list } = profilesRef.current;
+    const mine = list.find((p) => p.id === active);
+    if (mine && JSON.stringify(mine.me) !== JSON.stringify(me)) changeProfiles({ active, list: list.map((p) => (p.id === active ? { ...p, me } : p)) });
+  }, [ready, me, changeProfiles]);
+
+  const painted = useLook();
+  const deviceIsLight = useColorScheme() === 'light';
+  const look = useMemo(() => host.look ?? readLook(settings.look), [host, settings.look]);
+  useLayoutEffect(() => {
+    if (ready) setLook(look, deviceIsLight);
+  }, [ready, look, deviceIsLight]);
 
   const commitProgress = useCallback(
     (next: ProgressState) => {
       progressRef.current = next;
       setProgress(next);
-      void saveJSON(KEYS.progress, next);
+      save(KEYS.progress, next);
       bump();
     },
-    [bump],
+    [bump, save],
   );
 
   const commitTrainer = useCallback(
     (next: TrainerState) => {
       trainerRef.current = next;
       setTrainer(next);
-      void saveJSON(KEYS.trainer, next);
+      save(KEYS.trainer, next);
       bump();
     },
-    [bump],
+    [bump, save],
   );
 
   const setSettings = useCallback((patch: Partial<Settings>) => {
     const next = { ...settingsRef.current, ...patch };
     settingsRef.current = next;
     setSettingsState(next);
-    setSoundEnabled(next.sound);
-    setVoiceEnabled(next.voice);
-    void saveJSON(KEYS.settings, next);
+    applySettings(next);
+    save(KEYS.settings, next);
     bump();
-  }, [bump]);
+  }, [bump, save]);
+
+  const meRef = useRef(me);
+  meRef.current = me;
+  const setMe = useCallback((patch: Partial<PlayerCard>) => setSettings({ me: readCard({ ...meRef.current, ...patch }) }), [setSettings]);
+  /** Everything back to how it came, except who the player is. */
+  const resetSettings = useCallback(() => setSettings({ ...DEFAULT_SETTINGS, seenIntro: true }), [setSettings]);
 
   const setSetup = useCallback(
     (s: SetupPrefs) => {
       setupRef.current = s;
       setSetupState(s);
-      void saveJSON(KEYS.setup, s);
+      save(KEYS.setup, s);
       bump();
     },
-    [bump],
+    [bump, save],
   );
 
   const startPlan = useCallback((p: SessionPlan) => {
     setActivePlan(p);
-    void saveJSON(KEYS.activePlan, p);
-  }, []);
+    save(KEYS.activePlan, p);
+  }, [save]);
 
   const clearPlan = useCallback(() => {
     setActivePlan(null);
-    void saveJSON(KEYS.activePlan, null);
-  }, []);
+    save(KEYS.activePlan, null);
+  }, [save]);
 
   const toggleFavorite = useCallback(
     (drillId: string) => {
@@ -249,10 +424,11 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       const profile: TrainerProfile = { ...t.profile, name: name?.trim() || t.profile?.name, assessments: [...(t.profile?.assessments ?? []), a] };
       const regimen = newProgram || !t.regimen ? generateRegimen(a, profile.name) : t.regimen;
       commitTrainer({ profile, regimen });
+      if (name?.trim() && !meRef.current.name) setMe({ name });
       // Align Quick Setup with the user's usual space and kit.
       setSetup({ ...setupRef.current, space: a.space, equipment: a.equipment, minutes: a.minutes, focus: a.goals });
     },
-    [commitTrainer, setSetup],
+    [commitTrainer, setSetup, setMe],
   );
 
   const changeProgramLength = useCallback(
@@ -297,32 +473,37 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   );
 
   /** Replace local data (after a cloud merge) without bumping dataVersion back to the cloud. */
-  const importData = useCallback((d: SyncedData) => {
+  const importData = useCallback((d: SyncedData, profile: string) => {
+    if (profilesRef.current.active !== profile) return false;
     progressRef.current = d.progress;
     setProgress(d.progress);
-    void saveJSON(KEYS.progress, d.progress);
+    save(KEYS.progress, d.progress);
     setupRef.current = d.setup;
     setSetupState(d.setup);
-    void saveJSON(KEYS.setup, d.setup);
+    save(KEYS.setup, d.setup);
     const st = { ...settingsRef.current, ...d.settings };
     settingsRef.current = st;
     setSettingsState(st);
-    setSoundEnabled(st.sound);
-    setVoiceEnabled(st.voice);
-    void saveJSON(KEYS.settings, st);
+    applySettings(st);
+    save(KEYS.settings, st);
     trainerRef.current = d.trainer;
     setTrainer(d.trainer);
-    void saveJSON(KEYS.trainer, d.trainer);
-  }, []);
+    save(KEYS.trainer, d.trainer);
+    return true;
+  }, [save]);
 
   const value = useMemo<AppState>(
     () => ({
       ready, progress, setup, activePlan, settings, setSettings, setSetup, startPlan, clearPlan, toggleFavorite, completeChallenge, logSession, resetProgress,
       trainer, saveAssessment, changeProgramLength, saveTests, resetTrainer, logFormCheck, dataVersion, exportData, importData,
+      profiles, me, setMe, openProfile, addProfile, deleteProfile, linkAccount, resetSettings,
     }),
+    // `painted` isn't in the value, but everything that draws with COLORS has to draw again when they change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [
       ready, progress, setup, activePlan, settings, setSettings, setSetup, startPlan, clearPlan, toggleFavorite, completeChallenge, logSession, resetProgress,
       trainer, saveAssessment, changeProgramLength, saveTests, resetTrainer, logFormCheck, dataVersion, exportData, importData,
+      profiles, me, setMe, openProfile, addProfile, deleteProfile, linkAccount, resetSettings, painted,
     ],
   );
 

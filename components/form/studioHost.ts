@@ -30,7 +30,8 @@ export function useStudioHost() {
       if (g.camera) applyCameraSettings(readCameraSettings(g.camera));
       // Older versions of the app don't send this; then the page's own answer counts.
       if (g.consent !== undefined) applyVideoConsent(readConsent(g.consent));
-      setSettings({ ...(g.body ? { body: g.body } : {}), sound: g.sound ?? true, voice: g.voice ?? false });
+      // The details are always the app's: without any, this page must not use those of whoever played before.
+      setSettings({ body: g.body, sound: g.sound ?? true, voice: g.voice ?? false });
       setGiven({ experience: g.experience, age: g.age });
     };
     post({ type: 'pitchanywhere-form', event: 'mounted' });

@@ -1,3 +1,6 @@
+/** Colours come from CSS variables, so the player can change them (lib/look.ts sets them, global.css has the defaults). */
+const v = (name) => `rgb(var(--${name}) / <alpha-value>)`;
+
 /** @type {import('tailwindcss').Config} */
 module.exports = {
   content: ['./app/**/*.{ts,tsx}', './components/**/*.{ts,tsx}'],
@@ -6,10 +9,14 @@ module.exports = {
   theme: {
     extend: {
       colors: {
-        pitch: { DEFAULT: '#10B981', dark: '#059669', light: '#34D399', muted: '#064E3B' },
-        ink: { DEFAULT: '#0F172A', card: '#1E293B', line: '#334155', soft: '#94A3B8' },
-        amber: { DEFAULT: '#F59E0B' },
-        rose: { DEFAULT: '#F43F5E' },
+        pitch: { DEFAULT: v('pitch') },
+        ink: { DEFAULT: v('ink'), card: v('card'), line: v('line'), soft: v('soft') },
+        // The main text colour. Dark in the light theme.
+        white: v('white'),
+        slate: { 200: v('slate-200'), 300: v('slate-300') },
+        sky: { 300: v('sky-300'), 500: v('sky-500') },
+        amber: { DEFAULT: v('amber') },
+        rose: { DEFAULT: v('rose') },
       },
     },
   },

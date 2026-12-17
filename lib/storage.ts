@@ -37,6 +37,8 @@ export const KEYS = {
   trainer: 'pitchanywhere.trainer.v1',
   /** Preferences as this device and the account last agreed on them. */
   synced: 'pitchanywhere.synced.v1',
+  /** Who plays on this device. Every other player's data is kept under these keys with their id behind it (lib/profiles.ts). */
+  profiles: 'pitchanywhere.profiles.v1',
   /** Camera choices for this device. */
   camera: 'pitchanywhere.camera.v1',
   /** How many camera pictures went through the database today. */
@@ -52,3 +54,6 @@ export const KEYS = {
   /** This device's own code, when it is the TV. */
   tvScreen: 'pitchanywhere.tvScreen.v1',
 } as const;
+
+/** Kept for each player. Everything else is about the device. */
+export const PLAYER_KEYS = [KEYS.progress, KEYS.activePlan, KEYS.setup, KEYS.settings, KEYS.trainer, KEYS.synced, KEYS.videoConsent] as const;

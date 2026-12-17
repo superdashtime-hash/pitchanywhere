@@ -7,7 +7,7 @@ import { COLORS } from '@/constants/options';
 import { getDrill } from '@/data/drills';
 import { clockAt, type CastStat, type CastTone, type CastView } from '@/lib/cast/view';
 
-const TONE: Record<CastTone, string> = { go: COLORS.pitch, rest: COLORS.sky, wait: COLORS.amber };
+const toneColor = (tone: CastTone) => ({ go: COLORS.pitch, rest: COLORS.sky, wait: COLORS.amber })[tone];
 
 /** Sizes are for a 1280×720 screen and scale with it. */
 export function useUnit() {
@@ -114,7 +114,7 @@ function Clock({ view, since, size, bar = false }: { view: CastView; since: numb
   const ms = clockAt(clock, since);
   const secs = clock.up ? Math.floor(ms / 1000) : Math.ceil(ms / 1000);
   const paused = !clock.running && phase !== 'READY';
-  const color = paused ? COLORS.amber : TONE[view.tone ?? 'go'];
+  const color = paused ? COLORS.amber : toneColor(view.tone ?? 'go');
   const width = size * 2.25;
   return (
     <View className="items-center" style={{ minWidth: width }}>

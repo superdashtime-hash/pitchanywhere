@@ -1,10 +1,11 @@
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, Pressable, Text, View } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 
 import { FadeIn, Pop, Pulse } from '@/components/anim';
+import { TabHeader } from '@/components/AccountButton';
 import { CastButton } from '@/components/cast/CastButton';
 import { TouchMap } from '@/components/camera/TouchMap';
 import { CameraSettingsSheet } from '@/components/camera/CameraSettings';
@@ -24,6 +25,7 @@ import { useCastView } from '@/hooks/useCast';
 import { useVideoConsent } from '@/hooks/useVideoConsent';
 import { useWorkout, type Phase, type WorkoutSnapshot } from '@/hooks/useWorkout';
 import { workoutView } from '@/lib/cast/workout';
+import { paced, readPace } from '@/lib/customize';
 import { unlockAudio } from '@/lib/feedback';
 import { enterFullscreen } from '@/lib/fullscreen';
 import type { AnalyzerSummary, FrameResult } from '@/lib/pose/analyzers';
@@ -34,14 +36,14 @@ import { generateSession, planSeconds } from '@/lib/sessionGenerator';
 import type { Challenge, ProgressState, SessionLog, SkillId } from '@/lib/types';
 import { say, stopVoice } from '@/lib/voice';
 
-const PHASE_META: Record<Phase, { label: string; color: string }> = {
+const phaseMeta = (phase: Phase): { label: string; color: string } => ({
   ready: { label: 'READY', color: COLORS.soft },
   prep: { label: 'GET SET', color: COLORS.amber },
   work: { label: 'WORK', color: COLORS.pitch },
   rest: { label: 'REST', color: COLORS.sky },
   transition: { label: 'NEXT UP', color: COLORS.amber },
   done: { label: 'DONE', color: COLORS.pitch },
-};
+})[phase];
 
 const CHALLENGE_ORDER: Challenge[] = ['easy', 'balanced', 'hard'];
 
@@ -72,7 +74,15 @@ function KeepAwake() {
 }
 
 export default function Train() {
-  const { activePlan, clearPlan, logSession, logFormCheck, trainer, progress, settings, setSettings, setup, setSetup } = useAppState();
+  const { profiles } = useAppState();
+  // Someone else playing starts every page over.
+  return <TrainPage key={profiles.active} />;
+}
+
+function TrainPage() {
+  const { activePlan: loaded, clearPlan, logSession, logFormCheck, trainer, progress, settings, setSettings, setup, setSetup } = useAppState();
+  const pace = readPace(settings.pace);
+  const activePlan = useMemo(() => loaded && paced(loaded, pace.rest), [loaded, pace.rest]);
   const startWorkout = useStartWorkout();
   const consent = useVideoConsent();
   const [summary, setSummary] = useState<Summary | null>(null);
@@ -139,7 +149,7 @@ export default function Train() {
     [activePlan, logSession, logFormCheck, trainer.regimen, progress],
   );
 
-  const w = useWorkout(activePlan, onFinish);
+  const w = useWorkout(activePlan, onFinish, pace);
   const { state } = w;
 
   const block = activePlan?.blocks[state.blockIdx];
@@ -216,10 +226,7 @@ export default function Train() {
   if (!activePlan || !block || !drill) {
     return (
       <Screen>
-        <View className="flex-row justify-end">
-          <CastButton />
-        </View>
-        <Header eyebrow="Train" title="No session loaded" subtitle="Generate a session in Quick Setup, pick a drill from the library, or start a no-equipment footwork blast right now." />
+        <TabHeader eyebrow="Train" title="No session loaded" subtitle="Generate a session in Quick Setup, pick a drill from the library, or start a no-equipment footwork blast right now." />
         <Button label="Build a session" icon="flash" onPress={() => router.navigate('/')} />
         <Button label="Browse drills" icon="library" variant="secondary" onPress={() => router.navigate('/drills')} />
         <Button
@@ -232,7 +239,7 @@ export default function Train() {
     );
   }
 
-  const meta = PHASE_META[state.phase];
+  const meta = phaseMeta(state.phase);
   const frac = state.durationMs ? state.remainingMs / state.durationMs : 0;
   const totalReps = state.reps.reduce((a, b) => a + b, 0);
   const secsLeft = Math.ceil(state.remainingMs / 1000);

@@ -4,10 +4,19 @@ import { AccessibilityInfo, Animated, Easing, Platform, type StyleProp, type Vie
 /** Native driver on Android/iOS; the JS driver on web (the native one is unsupported there). */
 export const NATIVE = Platform.OS !== 'web';
 
+/** Set on the device, or in the app's own settings. */
+let device = false;
+let wanted = true;
 let reduceMotion = false;
+/** The player's own choice, from Settings. */
+export function setMotion(on: boolean) {
+  wanted = on;
+  reduceMotion = device || !wanted;
+}
 void AccessibilityInfo.isReduceMotionEnabled?.()
   .then((v) => {
-    reduceMotion = v;
+    device = v;
+    setMotion(wanted);
   })
   .catch(() => {});
 export const prefersReducedMotion = () => reduceMotion;
@@ -29,10 +38,10 @@ export function FadeIn({ children, delay = 0, distance = 12, style }: { children
 /** Press-in shrink for tappable things. Spread `handlers` onto a Pressable inside. */
 export function usePressScale(to = 0.96) {
   const scale = useRef(new Animated.Value(1)).current;
-  const animate = (v: number) => Animated.spring(scale, { toValue: v, useNativeDriver: NATIVE, speed: 40, bounciness: 6 }).start();
+  const animate = (v: number) => !reduceMotion && Animated.spring(scale, { toValue: v, useNativeDriver: NATIVE, speed: 40, bounciness: 6 }).start();
   return {
     style: { transform: [{ scale }] },
-    handlers: { onPressIn: () => animate(to), onPressOut: () => animate(1) },
+    handlers: { onPressIn: () => void animate(to), onPressOut: () => void animate(1) },
   };
 }
 

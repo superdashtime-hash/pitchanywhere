@@ -5,9 +5,11 @@ import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import { Ionicons } from '@/components/Icon';
 import { Button } from '@/components/ui';
 import { COLORS } from '@/constants/options';
+import { useAppState } from '@/hooks/useAppState';
 import { setCameraSettings, useCameraSettings } from '@/hooks/useCameraSettings';
 import { setVideoConsent, useVideoConsent } from '@/hooks/useVideoConsent';
 import { WEB_APP_URL } from '@/lib/cast/url';
+import { hostParams } from '@/lib/host';
 import { readCameraSettings } from '@/lib/pose/cameraOptions';
 import { readConsent } from '@/lib/video/library';
 
@@ -25,8 +27,9 @@ export function PoseCoach({ exercise, save, onFinish, onCancel }: PoseCoachProps
   // The page keeps its own copy once open; loading it again would restart the check.
   const [first] = useState(() => encodeURIComponent(JSON.stringify(camera)));
   const consent = useVideoConsent();
+  const { settings, profiles } = useAppState();
   // The page saves the video under this name, so the app can find it again.
-  const [saving] = useState(() => `&consent=${encodeURIComponent(JSON.stringify(consent))}${save ? `&group=${encodeURIComponent(save.group)}` : ''}`);
+  const [saving] = useState(() => `&consent=${encodeURIComponent(JSON.stringify(consent))}${save ? `&group=${encodeURIComponent(save.group)}` : ''}${hostParams(settings.look, profiles)}`);
 
   const onMessage = (e: WebViewMessageEvent) => {
     try {

@@ -5,6 +5,7 @@ import { useAppState } from '@/hooks/useAppState';
 import { clearCode } from '@/lib/cast/cloud';
 import { deleteCloudData, knownIds, mergeData, pullCloud, pushCloud, type Prefs } from '@/lib/cloudSync';
 import { authErrorMessage, isFirebaseConfigured, loadFirebase } from '@/lib/firebase';
+import { accountHome, freshCard, readCard, scopedKey, type Profile } from '@/lib/profiles';
 import { KEYS, loadJSON, saveJSON } from '@/lib/storage';
 
 export type SyncStatus = 'off' | 'syncing' | 'synced' | 'error';
@@ -22,6 +23,8 @@ interface AuthState {
   initialized: boolean;
   user: AuthUser | null;
   sync: SyncStatus;
+  /** Set when the signed-in account belongs to another player than the one playing now. Nothing syncs then. */
+  owner: Profile | null;
   syncError: string | null;
   lastSyncedAt: number | null;
   signUp: (email: string, password: string, name?: string) => Promise<void>;
@@ -37,7 +40,7 @@ const Ctx = createContext<AuthState | null>(null);
 const toAuthUser = (u: User | null): AuthUser | null => (u ? { uid: u.uid, email: u.email, displayName: u.displayName } : null);
 
 type Agreed = Prefs & { uid: string };
-const remember = (uid: string, { setup, settings }: Prefs) => void saveJSON<Agreed>(KEYS.synced, { uid, setup, settings });
+const remember = (profile: string, uid: string, { setup, settings }: Prefs) => void saveJSON<Agreed>(scopedKey(KEYS.synced, profile), { uid, setup, settings });
 
 /** Errors thrown by the actions carry a friendly message. */
 function friendly(e: unknown): Error {
@@ -45,7 +48,7 @@ function friendly(e: unknown): Error {
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const { ready, dataVersion, exportData, importData } = useAppState();
+  const { ready, dataVersion, exportData, importData, profiles, me, setMe, addProfile, linkAccount } = useAppState();
   const [user, setUser] = useState<AuthUser | null>(null);
   const [initialized, setInitialized] = useState(!isFirebaseConfigured);
   const [sync, setSync] = useState<SyncStatus>('off');
@@ -56,6 +59,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const mergedFor = useRef<string | null>(null);
   const exportRef = useRef(exportData);
   exportRef.current = exportData;
+  const active = useRef(profiles.active);
+  active.current = profiles.active;
+  const home = user && ready ? (profiles.list.find((p) => p.uid === user.uid) ?? null) : null;
+  const owner = home && home.id !== profiles.active ? home : null;
+  /** The player whose training goes to the signed-in account, while they are playing. */
+  const player = home && !owner ? home.id : null;
 
   // Only touch Firebase when it's configured, and only after first render (keeps static web export hydration-safe).
   useEffect(() => {
@@ -82,22 +91,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const fullSync = useCallback(
-    async (uid: string) => {
+    async (uid: string, profile: string) => {
       setSync('syncing');
       setSyncError(null);
       try {
         const fb = await loadFirebase();
-        const [snap, agreed] = await Promise.all([pullCloud(fb, uid), loadJSON<Agreed | null>(KEYS.synced, null)]);
+        const [snap, agreed] = await Promise.all([pullCloud(fb, uid), loadJSON<Agreed | null>(scopedKey(KEYS.synced, profile), null)]);
+        // Someone else started playing while this was loading. Their data must not end up in this account.
+        if (active.current !== profile) return;
         const merged = mergeData(exportRef.current(), snap, agreed?.uid === uid ? agreed : null);
-        importData(merged);
+        if (!importData(merged, profile)) return;
         known.current = knownIds(snap);
         // From here on changes are sent as they happen, also those made during this push.
         mergedFor.current = uid;
         await pushCloud(fb, uid, merged, known.current);
-        remember(uid, merged);
+        remember(profile, uid, merged);
+        if (active.current !== profile) return;
         setSync('synced');
         setLastSyncedAt(Date.now());
       } catch (e) {
+        if (active.current !== profile) return;
         setSync('error');
         setSyncError(authErrorMessage(e));
       }
@@ -105,21 +118,36 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [importData],
   );
 
-  // On sign-in (or app start while signed in): merge cloud + device data once local storage has loaded.
+  // An account belongs to one player. The first sign-in links whoever is playing.
+  const making = useRef('');
+  useEffect(() => {
+    if (!ready || !user) return;
+    const to = accountHome(profiles, user.uid);
+    if ('link' in to) {
+      linkAccount(to.link, user.uid);
+      if (!me.name && user.displayName) setMe({ name: user.displayName });
+    } else if ('create' in to && making.current !== user.uid) {
+      making.current = user.uid;
+      void addProfile(readCard({ ...freshCard(profiles.list), name: user.displayName ?? '' }), user.uid).finally(() => (making.current = ''));
+    }
+  }, [ready, user, profiles, me.name, linkAccount, setMe, addProfile]);
+
+  // On sign-in (or app start while signed in, or when its player is back): merge cloud + device data.
   useEffect(() => {
     if (!ready) return;
-    if (!user) {
+    if (!user || !player) {
       mergedFor.current = null;
       known.current = new Set();
       setSync('off');
+      setSyncError(null);
       return;
     }
-    if (mergedFor.current !== user.uid) void fullSync(user.uid);
-  }, [ready, user, fullSync]);
+    if (mergedFor.current !== user.uid) void fullSync(user.uid, player);
+  }, [ready, user, player, fullSync]);
 
   // After that, push changes a moment after they happen.
   useEffect(() => {
-    if (!user || mergedFor.current !== user.uid) return;
+    if (!user || !player || mergedFor.current !== user.uid) return;
     const uid = user.uid;
     const t = setTimeout(() => {
       setSync('syncing');
@@ -127,18 +155,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       loadFirebase()
         .then((fb) => pushCloud(fb, uid, data, known.current))
         .then(() => {
-          remember(uid, data);
+          remember(player, uid, data);
+          if (active.current !== player) return;
           setSync('synced');
           setSyncError(null);
           setLastSyncedAt(Date.now());
         })
         .catch((e) => {
+          if (active.current !== player) return;
           setSync('error');
           setSyncError(authErrorMessage(e));
         });
     }, 1500);
     return () => clearTimeout(t);
-  }, [dataVersion, user]);
+  }, [dataVersion, user, player]);
 
   const signUp = useCallback(async (email: string, password: string, name?: string) => {
     try {
@@ -184,6 +214,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const accountPlayer = home?.id;
   const deleteAccount = useCallback(async (password: string) => {
     try {
       const fb = await loadFirebase();
@@ -197,14 +228,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await deleteCloudData(fb, current.uid);
       mergedFor.current = null;
       await deleteUser(current);
+      if (accountPlayer) linkAccount(accountPlayer, undefined);
     } catch (e) {
       throw friendly(e);
     }
-  }, []);
+  }, [accountPlayer, linkAccount]);
 
   const syncNow = useCallback(async () => {
-    if (user) await fullSync(user.uid);
-  }, [user, fullSync]);
+    if (user && player) await fullSync(user.uid, player);
+  }, [user, player, fullSync]);
 
   const value = useMemo<AuthState>(
     () => ({
@@ -212,6 +244,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       initialized,
       user,
       sync,
+      owner,
       syncError,
       lastSyncedAt,
       signUp,
@@ -221,7 +254,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       deleteAccount,
       syncNow,
     }),
-    [initialized, user, sync, syncError, lastSyncedAt, signUp, signIn, signOut, resetPassword, deleteAccount, syncNow],
+    [initialized, user, sync, owner, syncError, lastSyncedAt, signUp, signIn, signOut, resetPassword, deleteAccount, syncNow],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

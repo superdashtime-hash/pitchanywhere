@@ -2,8 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 
 import { COLORS } from '@/constants/options';
+import { useAppState } from '@/hooks/useAppState';
 import { useCameraSettings } from '@/hooks/useCameraSettings';
 import { WEB_APP_URL } from '@/lib/cast/url';
+import { hostParams } from '@/lib/host';
 import { playerHeight } from '@/lib/pose/player';
 
 import type { LiveCameraMessage, LiveCameraProps } from './types';
@@ -18,6 +20,7 @@ export function LiveCamera(props: LiveCameraProps) {
   const { kind, setKey, active, tv } = props;
   const save = JSON.stringify(props.save);
   const camera = useCameraSettings();
+  const { settings, profiles } = useAppState();
   const options = useRef(camera);
   options.current = camera;
 
@@ -51,7 +54,7 @@ export function LiveCamera(props: LiveCameraProps) {
   };
 
   // Only for opening; later changes are sent as messages, so the page isn't loaded again.
-  const [first] = useState(() => encodeURIComponent(JSON.stringify(camera)));
+  const [first] = useState(() => `${encodeURIComponent(JSON.stringify(camera))}${hostParams(settings.look, profiles)}`);
   if (permission !== 'granted') return null;
   return (
     <WebView

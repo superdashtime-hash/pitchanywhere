@@ -10,6 +10,7 @@ import { useAppState } from '@/hooks/useAppState';
 import { setCameraSettings, useCameraSettings } from '@/hooks/useCameraSettings';
 import { setVideoConsent, useVideoConsent } from '@/hooks/useVideoConsent';
 import { WEB_APP_URL } from '@/lib/cast/url';
+import { hostParams } from '@/lib/host';
 import { readCameraSettings } from '@/lib/pose/cameraOptions';
 import { readConsent } from '@/lib/video/library';
 
@@ -43,7 +44,7 @@ function WithCamera(props: Props) {
 }
 
 function Page({ path }: Props) {
-  const { settings, setSettings, trainer, logFormCheck } = useAppState();
+  const { settings, setSettings, trainer, logFormCheck, profiles } = useAppState();
   const camera = useCameraSettings();
   const consent = useVideoConsent();
   const web = useRef<WebView<unknown>>(null);
@@ -77,7 +78,7 @@ function Page({ path }: Props) {
   };
 
   // Later changes are sent as messages, so the page isn't loaded again.
-  const [uri] = useState(() => `${WEB_APP_URL}${path}${path.includes('?') ? '&' : '?'}embed=1`);
+  const [uri] = useState(() => `${WEB_APP_URL}${path}${path.includes('?') ? '&' : '?'}embed=1${hostParams(settings.look, profiles)}`);
   return (
     <WebView
       ref={web}

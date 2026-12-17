@@ -4,7 +4,7 @@ import Svg, { Circle, Ellipse, G, Line, Polygon, Polyline, Rect, Text as SvgText
 
 import { Ionicons } from '@/components/Icon';
 import { prefersReducedMotion } from '@/components/anim';
-import { COLORS } from '@/constants/options';
+import { BRIGHT, COLORS } from '@/constants/options';
 import type { DiagramObject, DiagramPath, DrillDiagram, Point } from '@/lib/types';
 
 const W = 100;
@@ -131,15 +131,15 @@ function Ball({ x, y, rotation, lift = 0 }: { x: number; y: number; rotation: nu
 function Player({ x, y, angle, label, ring }: { x: number; y: number; angle?: number; label?: string; ring?: boolean }) {
   return (
     <G>
-      {ring && <Circle cx={x} cy={y} r={5} fill="none" stroke={COLORS.amber} strokeWidth={0.8} />}
+      {ring && <Circle cx={x} cy={y} r={5} fill="none" stroke={BRIGHT.amber} strokeWidth={0.8} />}
       {angle !== undefined && (
         <Polygon
           points={`${x + Math.cos(angle) * 4.2},${y + Math.sin(angle) * 4.2} ${x + Math.cos(angle + 0.6) * 2.4},${y + Math.sin(angle + 0.6) * 2.4} ${x + Math.cos(angle - 0.6) * 2.4},${y + Math.sin(angle - 0.6) * 2.4}`}
-          fill={COLORS.sky}
+          fill={BRIGHT.sky}
           opacity={0.6}
         />
       )}
-      <Circle cx={x} cy={y} r={2.6} fill={COLORS.sky} stroke="#0C4A6E" strokeWidth={0.4} />
+      <Circle cx={x} cy={y} r={2.6} fill={BRIGHT.sky} stroke="#0C4A6E" strokeWidth={0.4} />
       {label ? (
         <SvgText x={x} y={y + 5.6} fontSize={2.4} fill="#BAE6FD" textAnchor="middle">
           {label}
@@ -150,7 +150,7 @@ function Player({ x, y, angle, label, ring }: { x: number; y: number; angle?: nu
 }
 
 function ObjectShape({ o, highlighted, onPress }: { o: DiagramObject; highlighted: boolean; onPress: () => void }) {
-  const ring = highlighted ? <Circle cx={o.x} cy={o.y} r={5} fill="none" stroke={COLORS.amber} strokeWidth={0.8} /> : null;
+  const ring = highlighted ? <Circle cx={o.x} cy={o.y} r={5} fill="none" stroke={BRIGHT.amber} strokeWidth={0.8} /> : null;
   switch (o.kind) {
     case 'zone':
       return (
@@ -161,7 +161,7 @@ function ObjectShape({ o, highlighted, onPress }: { o: DiagramObject; highlighte
             width={o.w ?? 10}
             height={o.h ?? 10}
             fill={highlighted ? 'rgba(245,158,11,0.15)' : 'rgba(255,255,255,0.04)'}
-            stroke={highlighted ? COLORS.amber : 'rgba(255,255,255,0.45)'}
+            stroke={highlighted ? BRIGHT.amber : 'rgba(255,255,255,0.45)'}
             strokeWidth={0.4}
             strokeDasharray="1.5,1.2"
           />
@@ -175,7 +175,7 @@ function ObjectShape({ o, highlighted, onPress }: { o: DiagramObject; highlighte
     case 'wall':
       return (
         <G onPress={onPress}>
-          <Rect x={o.x} y={o.y} width={o.w ?? 80} height={o.h ?? 4} fill="#64748B" stroke={highlighted ? COLORS.amber : '#94A3B8'} strokeWidth={0.4} />
+          <Rect x={o.x} y={o.y} width={o.w ?? 80} height={o.h ?? 4} fill="#64748B" stroke={highlighted ? BRIGHT.amber : '#94A3B8'} strokeWidth={0.4} />
           {Array.from({ length: Math.floor((o.w ?? 80) / 6) }).map((_, i) => (
             <Line key={i} x1={o.x + 6 * (i + 1)} y1={o.y} x2={o.x + 6 * (i + 1)} y2={o.y + (o.h ?? 4)} stroke="#475569" strokeWidth={0.3} />
           ))}
@@ -188,8 +188,8 @@ function ObjectShape({ o, highlighted, onPress }: { o: DiagramObject; highlighte
       return (
         <G onPress={onPress}>
           <Line x1={o.x} y1={o.y + 2} x2={o.x + (o.w ?? 20)} y2={o.y + 2} stroke="#fff" strokeWidth={0.4} strokeDasharray="1,1" />
-          <Rect x={o.x - 2} y={o.y} width={4} height={4} rx={0.8} fill={highlighted ? COLORS.amber : '#A78BFA'} />
-          <Rect x={o.x + (o.w ?? 20) - 2} y={o.y} width={4} height={4} rx={0.8} fill={highlighted ? COLORS.amber : '#A78BFA'} />
+          <Rect x={o.x - 2} y={o.y} width={4} height={4} rx={0.8} fill={highlighted ? BRIGHT.amber : '#A78BFA'} />
+          <Rect x={o.x + (o.w ?? 20) - 2} y={o.y} width={4} height={4} rx={0.8} fill={highlighted ? BRIGHT.amber : '#A78BFA'} />
           <SvgText x={o.x + (o.w ?? 20) / 2} y={o.y + 7} fontSize={2.6} fill="#E2E8F0" textAnchor="middle">
             {o.label ?? 'Goal'}
           </SvgText>
@@ -199,7 +199,7 @@ function ObjectShape({ o, highlighted, onPress }: { o: DiagramObject; highlighte
       return (
         <G onPress={onPress}>
           {ring}
-          <Polygon points={`${o.x},${o.y - 2.6} ${o.x - 2.2},${o.y + 1.6} ${o.x + 2.2},${o.y + 1.6}`} fill={COLORS.amber} stroke="#78350F" strokeWidth={0.3} />
+          <Polygon points={`${o.x},${o.y - 2.6} ${o.x - 2.2},${o.y + 1.6} ${o.x + 2.2},${o.y + 1.6}`} fill={BRIGHT.amber} stroke="#78350F" strokeWidth={0.3} />
           {o.label ? (
             <SvgText x={o.x} y={o.y + 5} fontSize={2.4} fill="#FDE68A" textAnchor="middle">
               {o.label}
@@ -224,7 +224,7 @@ function ObjectShape({ o, highlighted, onPress }: { o: DiagramObject; highlighte
 }
 
 function PathLine({ points, kind, opacity = 1, arrow = true }: { points: Point[]; kind: DiagramPath['kind']; opacity?: number; arrow?: boolean }) {
-  const color = kind === 'ball' ? COLORS.pitchLight : COLORS.sky;
+  const color = kind === 'ball' ? BRIGHT.pitchLight : BRIGHT.sky;
   if (points.length < 2) return null;
   return (
     <G opacity={opacity}>

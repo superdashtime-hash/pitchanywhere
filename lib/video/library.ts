@@ -1,5 +1,6 @@
 /** What is known about each saved video, and the small sums around it. The videos themselves are kept by store.ts. */
 import type { FilmKind } from '@/lib/form/moves';
+import { MAIN } from '@/lib/profiles';
 
 export type FilmSource = 'form' | 'check' | 'assessment' | 'test' | 'challenge' | 'workout';
 
@@ -18,6 +19,8 @@ export interface Take {
 
 export interface VideoInfo extends Take {
   id: string;
+  /** Who is in it. Missing in videos from before there were several players: those are the first player's. */
+  profile?: string;
   at: number;
   ms: number;
   /** 0 for 3D recordings made before videos were saved. */
@@ -46,6 +49,10 @@ export function partFrom(v: Pick<VideoInfo, 'ms' | 'standUntil'>, start?: number
   // Standing still only helps when it is right before the part.
   return begin - action < 500 && v.standUntil ? { from: Math.max(0, action - STAND_MS), to, standUntil: action } : { from: begin, to };
 }
+
+/** Whose player was deleted. Videos are only ever deleted by hand, so these stay and everyone on the device sees them. */
+export const isLeftOver = (v: Pick<VideoInfo, 'profile'>, players: string[]) => !players.includes(v.profile ?? MAIN);
+export const videosOf = (all: VideoInfo[], player: string, players: string[]) => all.filter((v) => (v.profile ?? MAIN) === player || isLeftOver(v, players));
 
 export interface VideoGroup {
   id: string;

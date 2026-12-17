@@ -1,18 +1,21 @@
 import { Ionicons } from '@/components/Icon';
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState, type ReactNode } from 'react';
 import { router } from 'expo-router';
 import { Pressable, Text, View } from 'react-native';
 
-import { Button, Card, Header, ProgressBar, Screen, SectionTitle, Stat, formatSeconds } from '@/components/ui';
+import { Button, Card, ProgressBar, Screen, SectionTitle, Stat, formatSeconds } from '@/components/ui';
 import { categoryMeta, COLORS, skillMeta } from '@/constants/options';
 import { DRILL_MAP } from '@/data/drills';
 import { CAMERA_MAP, ISSUE_ADVICE } from '@/data/cameraExercises';
 import { FORM_ISSUES, moveOfCheck } from '@/lib/form/moves';
-import { AccountButton } from '@/components/AccountButton';
+import { TabHeader } from '@/components/AccountButton';
+import { WeekCard } from '@/components/profile/WeekCard';
 import { AssessmentCard } from '@/components/camera/AssessmentCard';
 import { CameraRun, type RunResult } from '@/components/camera/CameraRun';
 import { TouchMap } from '@/components/camera/TouchMap';
 import { addStats } from '@/lib/ball/touches';
+import { cardsOf, shownOf, type CardId } from '@/lib/customize';
+import { mix } from '@/lib/look';
 import { unlockAudio } from '@/lib/feedback';
 import { enterFullscreen } from '@/lib/fullscreen';
 import { challengeTracking } from '@/lib/pose/workout';
@@ -26,8 +29,13 @@ import { uid } from '@/lib/random';
 import type { IconName } from '@/components/ui';
 
 export default function Progress() {
-  const { progress, completeChallenge, resetProgress, ready, setup, setSetup } = useAppState();
-  const [confirmReset, setConfirmReset] = useState(false);
+  const { profiles } = useAppState();
+  // Someone else playing starts every page over.
+  return <ProgressPage key={profiles.active} />;
+}
+
+function ProgressPage() {
+  const { progress, completeChallenge, ready, settings, setup, setSetup } = useAppState();
   const [attempt, setAttempt] = useState<Challenge | null>(null);
   const { ask, sheet } = useSaveQuestion();
   const [film, setFilm] = useState('');
@@ -71,37 +79,24 @@ export default function Progress() {
     return days;
   }, [progress.sessions, ready]);
 
-  return (
-    <Screen>
-      {sheet}
-      {attempt && (
-        <CameraRun
-          steps={[{ ...challengeTracking(attempt.id), id: attempt.id, title: attempt.title, how: attempt.detail, repLabel: 'taps', seconds: challengeTracking(attempt.id).seconds ?? null }]}
-          film={{ source: 'challenge', group: film, groupTitle: `Challenge: ${attempt.title}` }}
-          onDone={onAttempt(attempt)}
-          onClose={() => setAttempt(null)}
-        />
-      )}
-      <View className="flex-row items-start justify-between gap-2">
-        <View className="flex-1">
-          <Header eyebrow="Progress" title={tierInfo.tier.name} subtitle={tierInfo.tier.tagline} />
-        </View>
-        <AccountButton />
-      </View>
-
+  const heatColors = [COLORS.line, mix(COLORS.card, COLORS.pitch, 0.35), mix(COLORS.card, COLORS.pitch, 0.65), COLORS.pitch];
+  const cards: Record<CardId, ReactNode> = {
+    week: <WeekCard />,
+    stats: (
       <View className="flex-row flex-wrap gap-2">
         <Stat label={streaks.trainedToday ? 'Day streak (today ✓)' : 'Day streak'} value={streaks.current} icon="flame" color={COLORS.amber} />
         <Stat label="Total XP" value={t.xp} icon="star" />
         <Stat label="Minutes trained" value={t.minutes} icon="time" color={COLORS.sky} />
         <Stat label={`Sessions · best streak ${streaks.longest}`} value={t.sessions} icon="calendar" color={COLORS.rose} />
       </View>
-
+    ),
+    activity: (
       <Card className="gap-2">
         <SectionTitle right={<Text className="text-xs text-ink-soft">Last 4 weeks</Text>}>Activity</SectionTitle>
         <View className="min-h-[40px] flex-row flex-wrap gap-1.5">
           {heat.map((d) => {
             const lvl = d.minutes === 0 ? 0 : d.minutes < 10 ? 1 : d.minutes < 25 ? 2 : 3;
-            const bg = ['#334155', '#065F46', '#059669', '#10B981'][lvl];
+            const bg = heatColors[lvl];
             return (
               <View
                 key={d.date}
@@ -112,14 +107,14 @@ export default function Progress() {
           })}
         </View>
       </Card>
-
-      {touches.touches > 0 && (
+    ),
+    touches: touches.touches > 0 && (
         <Card className="gap-3">
           <SectionTitle right={<Text className="text-xs text-ink-soft">All workouts</Text>}>Your touches</SectionTitle>
           <TouchMap stats={touches} />
         </Card>
-      )}
-
+      ),
+    skills: (
       <Card className="gap-3">
         <SectionTitle right={<Text className="text-xs text-ink-soft">Lv 0–5</Text>}>Your skills</SectionTitle>
         {meters.map((m, i) => {
@@ -150,10 +145,9 @@ export default function Progress() {
         )}
         <Text className="text-[11px] text-ink-soft">Every completed drill adds a point to each skill it trains.</Text>
       </Card>
-
-      <AssessmentCard formChecks={progress.formChecks} />
-
-      {/* Skill progression tree */}
+    ),
+    assessment: <AssessmentCard formChecks={progress.formChecks} />,
+    tree: (
       <View className="gap-2">
         <SectionTitle>Skill tree</SectionTitle>
         {TIERS.map((tier, i) => {
@@ -164,7 +158,7 @@ export default function Progress() {
               <View className="items-center">
                 <View
                   className="h-12 w-12 items-center justify-center rounded-full border-2"
-                  style={{ borderColor: unlocked ? COLORS.pitch : COLORS.line, backgroundColor: isCurrent ? COLORS.pitch : unlocked ? '#064E3B' : COLORS.card }}
+                  style={{ borderColor: unlocked ? COLORS.pitch : COLORS.line, backgroundColor: isCurrent ? COLORS.pitch : unlocked ? mix(COLORS.card, COLORS.pitch, 0.25) : COLORS.card }}
                 >
                   <Ionicons name={(unlocked ? tier.icon : 'lock-closed') as never} size={22} color={isCurrent ? COLORS.ink : unlocked ? COLORS.pitch : COLORS.soft} />
                 </View>
@@ -252,7 +246,8 @@ export default function Progress() {
         })}
         <Text className="text-xs text-ink-soft">Try a challenge on camera, or tap it once you’ve nailed it to claim its XP.</Text>
       </View>
-
+    ),
+    badges: (
       <View className="gap-2">
         <SectionTitle right={<Text className="text-xs text-ink-soft">{badges.size}/{BADGES.length}</Text>}>Badges</SectionTitle>
         <View className="flex-row flex-wrap gap-2">
@@ -270,10 +265,9 @@ export default function Progress() {
           })}
         </View>
       </View>
-
-      <MyVideosCard />
-
-      {(progress.formChecks ?? []).length > 0 && (
+    ),
+    videos: <MyVideosCard />,
+    checks: (progress.formChecks ?? []).length > 0 && (
         <View className="gap-2">
           <SectionTitle right={<Text className="text-xs text-ink-soft">Camera coach</Text>}>Form checks</SectionTitle>
           {[...(progress.formChecks ?? [])]
@@ -305,8 +299,8 @@ export default function Progress() {
               );
             })}
         </View>
-      )}
-
+      ),
+    sessions: (
       <View className="gap-2">
         <SectionTitle>Recent sessions</SectionTitle>
         {progress.sessions.length === 0 && <Text className="text-sm text-ink-soft">No sessions yet. Your first one is a hallway away.</Text>}
@@ -336,26 +330,26 @@ export default function Progress() {
             </Card>
           ))}
       </View>
+    ),
+  };
 
-      {confirmReset ? (
-        <Card className="gap-2 border-rose">
-          <Text className="text-sm text-white">Erase all streaks, XP, badges and saved drills on this device? Your videos stay; you delete those in My videos and 3D.</Text>
-          <View className="flex-row gap-2">
-            <Button className="flex-1" label="Cancel" variant="secondary" onPress={() => setConfirmReset(false)} />
-            <Button
-              className="flex-1"
-              label="Erase"
-              variant="danger"
-              onPress={() => {
-                resetProgress();
-                setConfirmReset(false);
-              }}
-            />
-          </View>
-        </Card>
-      ) : (
-        <Button label="Reset progress" icon="trash-outline" variant="ghost" onPress={() => setConfirmReset(true)} />
+  return (
+    <Screen>
+      {sheet}
+      {attempt && (
+        <CameraRun
+          steps={[{ ...challengeTracking(attempt.id), id: attempt.id, title: attempt.title, how: attempt.detail, repLabel: 'taps', seconds: challengeTracking(attempt.id).seconds ?? null }]}
+          film={{ source: 'challenge', group: film, groupTitle: `Challenge: ${attempt.title}` }}
+          onDone={onAttempt(attempt)}
+          onClose={() => setAttempt(null)}
+        />
       )}
+      <TabHeader eyebrow="Progress" title={tierInfo.tier.name} subtitle={tierInfo.tier.tagline} />
+
+      {shownOf(cardsOf(settings.cards)).map((id) => (
+        <Fragment key={id}>{cards[id]}</Fragment>
+      ))}
+      <Button label="Change what’s shown here" icon="options-outline" variant="ghost" onPress={() => router.push('/settings')} />
     </Screen>
   );
 }

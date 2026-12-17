@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { gapsIn, missingIn } from '@/lib/video/build';
-import { bytesText, fileName, groupVideos, PART_MS, partFrom, readConsent, videoBitrate, type VideoInfo } from '@/lib/video/library';
+import { bytesText, fileName, groupVideos, PART_MS, partFrom, readConsent, videoBitrate, videosOf, type VideoInfo } from '@/lib/video/library';
 
 const video = (over: Partial<VideoInfo>): VideoInfo => ({ id: 'a', source: 'workout', title: 'High Knees', kind: 'run', group: 'g', groupTitle: 'Session', at: 0, ms: 30_000, bytes: 5e6, type: 'video/mp4', ...over });
 
@@ -46,4 +46,12 @@ test('pictures a slow screen skipped are found again', () => {
   assert.ok(times.every((t) => all.some((a) => Math.abs(a - t) < 2)));
   assert.ok(Math.abs(missingIn([], 0, 3330).times.length - 100) <= 1);
   assert.equal(gapsIn(all), 0);
+});
+
+test('players only see their own videos, and those of deleted players', () => {
+  const all = [video({ id: 'old' }), video({ id: 'kai', profile: 'p1' }), video({ id: 'gone', profile: 'p9' })];
+  const ids = (player: string, players: string[]) => videosOf(all, player, players).map((v) => v.id);
+  assert.deepEqual(ids('main', ['main', 'p1']), ['old', 'gone']);
+  assert.deepEqual(ids('p1', ['main', 'p1']), ['kai', 'gone']);
+  assert.deepEqual(ids('p1', ['p1']), ['old', 'kai', 'gone']); // The first player was deleted.
 });

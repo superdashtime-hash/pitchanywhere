@@ -8,6 +8,7 @@ import { COLORS } from '@/constants/options';
 import { useCameraSettings, useCameraZoom } from '@/hooks/useCameraSettings';
 import { useCast, useCastView } from '@/hooks/useCast';
 import { useFullscreen } from '@/hooks/useFullscreen';
+import { useNight } from '@/hooks/useLook';
 import { useShareCamera } from '@/hooks/useShareCamera';
 import { cue as feedbackCue } from '@/lib/feedback';
 import { canFullscreen, enterFullscreen, exitFullscreen } from '@/lib/fullscreen';
@@ -27,6 +28,7 @@ const COUNTDOWN_MS = 5000;
 const CONTROLS_H = 68;
 
 export function PoseCoach({ exercise, save, onFinish, onCancel }: PoseCoachProps) {
+  useNight();
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [phase, setPhase] = useState<Phase>('loading');

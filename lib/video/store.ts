@@ -6,7 +6,8 @@ import type { Clip } from '@/lib/form/clip';
 import type { Report } from '@/lib/form/critique';
 import { MOVE_MAP } from '@/lib/form/moves';
 import { forgetOldRecordings, oldRecordings } from '@/lib/form/store';
-import type { VideoInfo } from '@/lib/video/library';
+import { currentProfile, knownProfiles, watchProfile } from '@/lib/profiles';
+import { videosOf, type VideoInfo } from '@/lib/video/library';
 
 export interface VideoModel {
   clip: Clip;
@@ -63,6 +64,7 @@ export function watchVideos(l: () => void): () => void {
   };
 }
 const tell = () => listeners.forEach((l) => l());
+watchProfile(tell);
 
 /** 3D recordings from before videos were saved lived in localStorage. Moves them over once. */
 let moved: Promise<void> | null = null;
@@ -84,26 +86,27 @@ async function moveOld() {
   await forgetOldRecordings();
 }
 
+/** The videos of whoever is playing. */
 export async function listVideos(): Promise<VideoInfo[]> {
   moved ??= moveOld().catch(() => {});
   await moved;
-  return (
-    (await change<VideoInfo[]>(['info'], 'readonly', (get, keep) => {
-      const req = get('info').getAll();
-      req.onsuccess = () => keep(req.result as VideoInfo[]);
-    })) ?? []
-  );
+  const all = await change<VideoInfo[]>(['info'], 'readonly', (get, keep) => {
+    const req = get('info').getAll();
+    req.onsuccess = () => keep(req.result as VideoInfo[]);
+  });
+  return videosOf(all ?? [], currentProfile(), knownProfiles());
 }
 
 /** Adds the next second of a video. The first one also creates it. Throws when there is no room. */
 export async function addChunk(info: VideoInfo, n: number, chunk: Blob): Promise<void> {
+  const profile = currentProfile();
   await change<void>(['info', 'chunks'], 'readwrite', (get) => {
     const req = get('info').get(info.id);
     req.onsuccess = () => {
       const was = req.result as VideoInfo | undefined;
       // Deleted in the meantime: don't bring it back.
       if (!was && n > 0) return;
-      get('info').put({ ...info, ...was, ms: info.ms, poster: info.poster ?? was?.poster, standUntil: info.standUntil ?? was?.standUntil, bytes: (was?.bytes ?? 0) + chunk.size });
+      get('info').put({ profile, ...info, ...was, ms: info.ms, poster: info.poster ?? was?.poster, standUntil: info.standUntil ?? was?.standUntil, bytes: (was?.bytes ?? 0) + chunk.size });
       get('chunks').put(chunk, [info.id, n]);
     };
   });
@@ -130,10 +133,11 @@ export async function loadModel(id: string): Promise<VideoModel | null> {
 /** Keeps the 3D model next to its video. `info` is for when the video itself couldn't be saved. */
 export async function saveModel(info: VideoInfo, model: VideoModel, part: { from: number; to: number }): Promise<void> {
   const { score, reps, findings } = model.report;
+  const profile = currentProfile();
   await change<void>(['info', 'models'], 'readwrite', (get) => {
     const req = get('info').get(info.id);
     req.onsuccess = () => {
-      get('info').put({ ...((req.result as VideoInfo | undefined) ?? info), model: { score, reps, judged: findings.length > 0, ...part } });
+      get('info').put({ ...((req.result as VideoInfo | undefined) ?? { profile, ...info }), model: { score, reps, judged: findings.length > 0, ...part } });
       get('models').put(model, info.id);
     };
   });

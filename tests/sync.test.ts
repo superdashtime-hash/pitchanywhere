@@ -101,3 +101,16 @@ test('skill test scores from two devices are combined', () => {
   assert.deepEqual(m.trainer.profile?.tests?.map((t) => t.id), ['y', 'x']);
   assert.equal(m.trainer.profile?.assessments.length, 2);
 });
+
+test('customization syncs: a phone updated first does not lose it to an older one', () => {
+  const look = { theme: 'light', accent: 'blue', text: 'normal', motion: true } as const;
+  const old = local();
+  const cloud = (settings: SyncedData['settings']): CloudSnapshot => ({
+    doc: { schema: 1, updatedAt: 9, setup: old.setup, settings, trainer: old.trainer, favorites: [], completedChallenges: [] }, sessions: [], formChecks: [],
+  });
+  // Nothing about it in the cloud yet: the device's own choice stays.
+  assert.deepEqual(mergeData(local({ settings: { ...old.settings, look } }), cloud(old.settings), old).settings.look, look);
+  // A second device that still has the standard look takes over the one from the cloud.
+  const standard = { ...look, theme: 'night', accent: 'green' } as const;
+  assert.deepEqual(mergeData(local({ settings: { ...old.settings, look: standard } }), cloud({ ...old.settings, look }), old).settings.look, look);
+});

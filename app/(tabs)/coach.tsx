@@ -5,11 +5,11 @@ import { Pressable, Text, View } from 'react-native';
 import { FadeIn } from '@/components/anim';
 import { Quiz } from '@/components/coach/Quiz';
 import { ImprovementCard, TestRunner } from '@/components/coach/SkillTests';
-import { AccountButton } from '@/components/AccountButton';
+import { TabHeader } from '@/components/AccountButton';
 import { AssessmentCard } from '@/components/camera/AssessmentCard';
 import { MyVideosCard } from '@/components/video/VideoCard';
 import { Ionicons } from '@/components/Icon';
-import { Button, Card, Chip, Header, Pill, ProgressBar, Screen, SectionTitle, formatSeconds, type IconName } from '@/components/ui';
+import { Button, Card, Chip, Pill, ProgressBar, Screen, SectionTitle, formatSeconds, type IconName } from '@/components/ui';
 import { COLORS, PROGRAM_LENGTHS, programLength, skillMeta } from '@/constants/options';
 import { CAMERA_EXERCISES, CAMERA_MAP } from '@/data/cameraExercises';
 import { DRILL_MAP } from '@/data/drills';
@@ -24,7 +24,13 @@ import type { Regimen, RegimenDay, SessionPlan } from '@/lib/types';
 const CHALLENGE_LABEL = { easy: 'Ease in', balanced: 'Balanced', hard: 'Push' } as const;
 
 export default function Coach() {
-  const { trainer, settings, setSettings, saveAssessment, changeProgramLength, saveTests, progress, resetTrainer, ready } = useAppState();
+  const { profiles } = useAppState();
+  // Someone else playing starts every page over.
+  return <CoachPage key={profiles.active} />;
+}
+
+function CoachPage() {
+  const { trainer, settings, setSettings, saveAssessment, changeProgramLength, saveTests, progress, resetTrainer, ready, me } = useAppState();
   const startWorkout = useStartWorkout();
   const [quiz, setQuiz] = useState<'none' | 'first' | 'retake'>('none');
   const [selected, setSelected] = useState<string | null>(null);
@@ -55,7 +61,7 @@ export default function Coach() {
       <Screen>
         {!profile && quiz === 'none' ? (
           <>
-            <Header eyebrow="Personal coach" title="Your own trainer, anywhere" subtitle="Answer a few quick questions and get a program built around your level, your goals, your space and your schedule." />
+            <TabHeader eyebrow="Personal coach" title="Your own trainer, anywhere" subtitle="Answer a few quick questions and get a program built around your level, your goals, your space and your schedule." />
             {[
               ['clipboard', '4 weeks to 4 years: Foundations → Build → Push → Test'],
               ['videocam', 'Weekly camera form checks that count reps and give pointers'],
@@ -78,7 +84,7 @@ export default function Coach() {
             retake={retake}
             programDone={!today}
             initial={retake && latest ? { ...latest, weeks: regimen?.weeks ?? latest.weeks ?? 4 } : undefined}
-            initialName={profile?.name}
+            initialName={me.name}
             body={settings.body}
             onBody={(body) => setSettings({ body })}
             onCancel={profile ? () => setQuiz('none') : () => setQuiz('none')}
@@ -127,12 +133,7 @@ export default function Coach() {
 
   return (
     <Screen>
-      <View className="flex-row items-start justify-between gap-2">
-        <View className="flex-1">
-          <Header eyebrow={`Personal coach · ${lvl}`} title={profile.name ? `Let’s go, ${profile.name}!` : 'Your program'} />
-        </View>
-        <AccountButton />
-      </View>
+      <TabHeader eyebrow={`Personal coach · ${lvl}`} title={me.name ? `Let’s go, ${me.name}!` : 'Your program'} />
 
       <Card className="gap-2">
         <View className="flex-row items-center justify-between">

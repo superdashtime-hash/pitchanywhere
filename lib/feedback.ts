@@ -40,9 +40,14 @@ export function setSoundEnabled(on: boolean) {
   soundOn = on;
 }
 
+let vibrate = true;
+export function setVibration(on: boolean) {
+  vibrate = on;
+}
+
 export function cue(kind: Cue) {
   if (Platform.OS === 'web') {
-    if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+    if (vibrate && typeof navigator !== 'undefined' && 'vibrate' in navigator) {
       try {
         navigator.vibrate(kind === 'done' ? [80, 60, 80, 60, 200] : kind === 'go' ? 200 : kind === 'rep' ? 15 : 40);
       } catch {
@@ -58,6 +63,7 @@ export function cue(kind: Cue) {
       case 'done': beep(523, 160); beep(659, 160, 170); return beep(784, 400, 340);
     }
   }
+  if (!vibrate) return;
   switch (kind) {
     case 'tick': return void Haptics.selectionAsync();
     case 'rep': return void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);

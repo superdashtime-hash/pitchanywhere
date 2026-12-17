@@ -1,18 +1,17 @@
+import { deepen, DEFAULT_LOOK, paint, type Painted, type Palette } from '@/lib/look';
 import type { CategoryId, Challenge, Difficulty, EquipmentId, SizeClass, SkillId, SpaceId } from '@/lib/types';
 
-export const COLORS = {
-  pitch: '#10B981',
-  pitchDark: '#059669',
-  pitchLight: '#34D399',
-  ink: '#0F172A',
-  card: '#1E293B',
-  line: '#334155',
-  soft: '#94A3B8',
-  white: '#F8FAFC',
-  amber: '#F59E0B',
-  rose: '#F43F5E',
-  sky: '#38BDF8',
-} as const;
+/** For things that are always drawn on a dark or green background, like the drill diagrams. */
+export const BRIGHT: Readonly<Palette> = paint(DEFAULT_LOOK).colors;
+
+/** The colours of the player's theme. They change, so read them while drawing and never keep a copy. */
+export const COLORS: Palette = { ...BRIGHT };
+let light = false;
+export function setPalette(p: Painted) {
+  Object.assign(COLORS, p.colors);
+  light = p.light;
+}
+const tone = (hex: string) => (light ? deepen(hex) : hex);
 
 export const SPACES: { id: SpaceId; label: string; detail: string; icon: string; size: SizeClass }[] = [
   { id: 'hallway', label: 'Tiny Bedroom / Hallway', detail: '≈2×2 m, soft touches only', icon: 'bed-outline', size: 'hallway' },
@@ -33,17 +32,17 @@ export const EQUIPMENT: { id: EquipmentId; label: string; detail: string; icon: 
 export const DURATIONS = [5, 15, 30] as const;
 
 export const CATEGORIES: { id: CategoryId; label: string; short: string; color: string; icon: string }[] = [
-  { id: 'touch', label: 'First Touch & Control', short: 'First Touch', color: '#10B981', icon: 'hand-left-outline' },
-  { id: 'dribbling', label: 'Dribbling & Tight Spaces', short: 'Dribbling', color: '#38BDF8', icon: 'git-branch-outline' },
-  { id: 'passing', label: 'Passing & Wall Work', short: 'Passing', color: '#A78BFA', icon: 'swap-horizontal-outline' },
-  { id: 'shooting', label: 'Shooting & Finishing', short: 'Shooting', color: '#F59E0B', icon: 'locate-outline' },
-  { id: 'fitness', label: 'Solo Fitness & Footwork', short: 'Fitness', color: '#F43F5E', icon: 'flash-outline' },
+  { id: 'touch', label: 'First Touch & Control', short: 'First Touch', get color() { return tone('#10B981'); }, icon: 'hand-left-outline' },
+  { id: 'dribbling', label: 'Dribbling & Tight Spaces', short: 'Dribbling', get color() { return tone('#38BDF8'); }, icon: 'git-branch-outline' },
+  { id: 'passing', label: 'Passing & Wall Work', short: 'Passing', get color() { return tone('#A78BFA'); }, icon: 'swap-horizontal-outline' },
+  { id: 'shooting', label: 'Shooting & Finishing', short: 'Shooting', get color() { return tone('#F59E0B'); }, icon: 'locate-outline' },
+  { id: 'fitness', label: 'Solo Fitness & Footwork', short: 'Fitness', get color() { return tone('#F43F5E'); }, icon: 'flash-outline' },
 ];
 
 export const DIFFICULTY_COLORS: Record<Difficulty, string> = {
-  Beginner: '#10B981',
-  Intermediate: '#F59E0B',
-  Advanced: '#F43F5E',
+  get Beginner() { return tone('#10B981'); },
+  get Intermediate() { return tone('#F59E0B'); },
+  get Advanced() { return tone('#F43F5E'); },
 };
 
 export const SIZE_LABEL: Record<SizeClass, string> = {

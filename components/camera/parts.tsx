@@ -9,6 +9,7 @@ import { Ionicons } from '@/components/Icon';
 import { Button, type IconName } from '@/components/ui';
 import { COLORS } from '@/constants/options';
 import { useFullscreen } from '@/hooks/useFullscreen';
+import { useNight } from '@/hooks/useLook';
 import { useVideoConsent } from '@/hooks/useVideoConsent';
 import { canFullscreen, enterFullscreen, exitFullscreen } from '@/lib/fullscreen';
 import type { BallLive } from '@/lib/ball/analyzer';
@@ -24,6 +25,7 @@ const WAKE_TAG = 'pitchanywhere-camera';
 
 /** Covers the whole app, tab bar included, and closes itself when the player goes to another tab. */
 export function CameraModal({ children, onClose }: { children: ReactNode; onClose: () => void }) {
+  useNight();
   const close = useRef(onClose);
   close.current = onClose;
   useFocusEffect(useCallback(() => () => close.current(), []));

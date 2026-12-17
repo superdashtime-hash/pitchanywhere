@@ -23,9 +23,13 @@ One Expo Router + TypeScript codebase ships to:
 
 **Camera settings** (gear on the camera picture, or on the Train page): front, back or one exact camera, zoom, picture quality, mirror, skeleton and ball drawings. Kept per device (`hooks/useCameraSettings.ts`).
 
+**Profiles** (the round picture on every tab, `/profile`): up to 8 players per device, each with their own name, picture, shirt number, progress, coach program, settings, video consent and videos. The first player's data stays under the original storage keys; the others' keys end in their id (`lib/profiles.ts`). An account belongs to one player: while someone else is playing nothing syncs, and signing in with another account adds a player instead of mixing data. Videos of a deleted player stay until someone deletes them.
+
+**Settings** (the gear on every tab, `/settings`): theme (Night, Black, Stadium, Light or automatic), nine colours, text size (web; Android uses the phone's), animations, start page, order and visibility of the tabs and of the parts of Progress, weekly goal, get-ready, rest and changeover times, beeps, vibration, voice and its speed. Colours are CSS variables behind the Tailwind classes (`lib/look.ts`, `hooks/useLook.ts`); `tests/customize.test.ts` checks that text stays readable in every combination. Full-screen camera pages are always dark. In code that needs a colour value, read `COLORS` while rendering and don't keep a copy.
+
 **Accounts & cloud sync (optional, Firebase):** email/password sign-up, sign-in, password reset and account deletion. Workouts, form checks, the coach program and settings sync to Firestore and merge across devices. Without Firebase settings the app runs fully offline and the account screen says so.
 
-New players get a short "How it works" card, and a banner lets you jump back into a loaded session. Motion respects the device's *reduce motion* setting.
+New players get a short "How it works" card, and a banner lets you jump back into a loaded session. Motion respects the device's *reduce motion* setting and the one in Settings.
 
 All data lives on the device first (AsyncStorage, which is `localStorage` on the web), so the app works **offline** after the first load; signing in adds a cloud backup.
 
@@ -34,7 +38,7 @@ All data lives on the device first (AsyncStorage, which is `localStorage` on the
 ```
 pitchanywhere/
 ├── app/                          # Expo Router routes
-│   ├── _layout.tsx               # Root stack, dark theme, app-state provider
+│   ├── _layout.tsx               # Root stack, theme, app-state provider, start page
 │   ├── +not-found.tsx            # "Offside!" 404 (copied to 404.html for Pages)
 │   ├── (tabs)/
 │   │   ├── _layout.tsx           # Bottom tabs
@@ -45,12 +49,14 @@ pitchanywhere/
 │   │   └── progress.tsx          # Streaks, XP, skill tree, badges
 │   ├── drill/[id].tsx            # Drill detail (pre-rendered per drill for web)
 │   ├── camera/[id].tsx           # Camera form check (pre-rendered per exercise)
+│   ├── profile.tsx               # Player card, weekly goal, switch / add / delete players
+│   ├── settings.tsx              # Look, tabs, training, camera, data
 │   └── account.tsx               # Sign up / sign in / sync / delete account
 ├── components/
 │   ├── PitchDiagram.tsx          # Step-by-step animated SVG pitch renderer
 │   ├── anim.tsx                  # FadeIn / Pop / Pulse / press-scale motion helpers
 │   ├── DrillCard.tsx
-│   ├── AccountButton.tsx         # Header sign-in / synced chip
+│   ├── AccountButton.tsx         # Top of every tab: TV, settings, profile
 │   ├── coach/Quiz.tsx            # 13-step assessment wizard
 │   ├── camera/PoseCoach.web.tsx  # Webcam + MediaPipe Pose + live cues
 │   ├── camera/PoseCoach.tsx      # Android: WebView of the hosted camera page
