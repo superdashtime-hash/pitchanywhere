@@ -121,8 +121,8 @@ export async function picturesOf(video: HTMLVideoElement, from: number, to: numb
     shots.sort((a, b) => a.t - b.t);
   };
   try {
-    await pass(1, 0, 1);
-    if (!stopped() && gapsIn(shots.map((s) => s.t)) > 0.08) await pass(0.5, 0, 1);
+    await pass(1, 0, 0.5);
+    if (!stopped() && gapsIn(shots.map((s) => s.t)) > 0.08) await pass(0.5, 0.5, 0.5);
   } finally {
     encoder.close();
     video.playbackRate = 1;
