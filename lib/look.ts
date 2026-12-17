@@ -75,6 +75,8 @@ export const TEXT_SIZES: { id: TextSize; label: string; scale: number }[] = [
   { id: 'huge', label: 'Largest', scale: 1.25 },
 ];
 
+export const textScale = (text: TextSize | undefined) => TEXT_SIZES.find((t) => t.id === text)?.scale ?? 1;
+
 /** Saved or synced choices, with anything unknown replaced by the default. */
 export function readLook(raw: unknown): Look {
   const x = (typeof raw === 'object' && raw !== null ? raw : {}) as Partial<Record<keyof Look, unknown>>;

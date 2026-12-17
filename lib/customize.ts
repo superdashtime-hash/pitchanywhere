@@ -103,7 +103,7 @@ export function readPace(raw?: Partial<Pace>): Pace {
 /** The plan with the player's own rest times, never under 5 seconds. */
 export function paced(plan: SessionPlan, rest: number): SessionPlan {
   if (rest === 1) return plan;
-  return { ...plan, blocks: plan.blocks.map((b) => ({ ...b, restSeconds: b.restSeconds > 0 ? Math.max(5, Math.round((b.restSeconds * rest) / 5) * 5) : 0 })) };
+  return { ...plan, blocks: plan.blocks.map((b) => ({ ...b, restSeconds: b.restSeconds > 0 ? Math.max(5, Math.round(b.restSeconds * rest)) : 0 })) };
 }
 
 export type VoiceSpeed = 'slow' | 'normal' | 'fast';

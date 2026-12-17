@@ -4,7 +4,7 @@ import { Platform } from 'react-native';
 import { setMotion } from '@/components/anim';
 import { setPalette } from '@/constants/options';
 import { readHost } from '@/lib/host';
-import { DEFAULT_LOOK, paint, readLook, TEXT_SIZES, type Look, type Painted } from '@/lib/look';
+import { DEFAULT_LOOK, paint, readLook, textScale, type Look, type Painted } from '@/lib/look';
 import { readProfiles, scopedKey } from '@/lib/profiles';
 import { KEYS } from '@/lib/storage';
 
@@ -22,7 +22,7 @@ function paintPage(p: Painted, text: Look['text']) {
   const root = document.documentElement;
   for (const [name, value] of Object.entries(p.vars)) root.style.setProperty(name, value);
   root.style.colorScheme = p.light ? 'light' : 'dark';
-  const scale = TEXT_SIZES.find((t) => t.id === text)?.scale ?? 1;
+  const scale = textScale(text);
   root.style.fontSize = scale === 1 ? '' : `${16 * scale}px`;
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', p.colors.ink);
 }

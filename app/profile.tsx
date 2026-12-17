@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
+import { ToApp } from '@/components/controls';
 import { BodyForm } from '@/components/form/BodyForm';
 import { Ionicons } from '@/components/Icon';
 import { Avatar } from '@/components/profile/Avatar';
@@ -53,6 +54,7 @@ function Page() {
 
   return (
     <Screen>
+      <ToApp />
       {form === 'card' ? (
         <CardEditor
           initial={me}

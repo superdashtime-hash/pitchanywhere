@@ -1,7 +1,8 @@
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Modal, Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
+import { Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 
+import { OnOff } from '@/components/controls';
 import { Ionicons } from '@/components/Icon';
 import { Button, Card } from '@/components/ui';
 import { COLORS } from '@/constants/options';
@@ -74,13 +75,7 @@ function CastSheet({ onClose }: { onClose: () => void }) {
                 <Text className="text-sm font-bold text-white">Show my camera on the TV</Text>
                 <Text className="text-xs leading-4 text-ink-soft">The picture goes straight from your phone to the TV, normally over your own Wi-Fi. The TV never saves it.</Text>
               </View>
-              <Switch
-                accessibilityLabel="Show my camera on the TV"
-                value={settings.tvCamera}
-                onValueChange={(tvCamera) => setSettings({ tvCamera })}
-                trackColor={{ true: COLORS.pitch, false: COLORS.line }}
-                thumbColor={COLORS.white}
-              />
+              <OnOff label="Show my camera on the TV" value={settings.tvCamera} onChange={(tvCamera) => setSettings({ tvCamera })} />
             </View>
             {settings.tvCamera && configured && (
               <View className="flex-row items-center justify-between gap-3">
@@ -90,13 +85,7 @@ function CastSheet({ onClose }: { onClose: () => void }) {
                     For a TV code on an Xbox or another network. Pictures are encrypted on your phone for that TV, and deleted when you stop. Up to about 2 hours a day.
                   </Text>
                 </View>
-                <Switch
-                  accessibilityLabel="Use the internet if the TV can’t be reached"
-                  value={settings.tvRelay}
-                  onValueChange={(tvRelay) => setSettings({ tvRelay })}
-                  trackColor={{ true: COLORS.pitch, false: COLORS.line }}
-                  thumbColor={COLORS.white}
-                />
+                <OnOff label="Use the internet if the TV can’t be reached" value={settings.tvRelay} onChange={(tvRelay) => setSettings({ tvRelay })} />
               </View>
             )}
 

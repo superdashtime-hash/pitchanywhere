@@ -1,8 +1,27 @@
-import { Pressable, Switch, Text, View } from 'react-native';
+import { router } from 'expo-router';
+import { Platform, Pressable, Switch, Text, View } from 'react-native';
 
 import { Ionicons } from '@/components/Icon';
 import { COLORS } from '@/constants/options';
 import { moved, toggled, type Arrangement, type Placed } from '@/lib/customize';
+
+/** React Native for Web has its own name for the colour of the knob while it's on. */
+const KNOB = Platform.OS === 'web' ? { activeThumbColor: '#FFFFFF' } : {};
+
+export function OnOff({ label, value, onChange }: { label: string; value: boolean; onChange: (v: boolean) => void }) {
+  return <Switch accessibilityLabel={label} value={value} onValueChange={onChange} trackColor={{ true: COLORS.pitch, false: COLORS.line }} thumbColor="#FFFFFF" {...KNOB} />;
+}
+
+/** On pages opened straight from their address there is nothing to go back to. */
+export function ToApp() {
+  if (router.canGoBack()) return null;
+  return (
+    <Pressable accessibilityRole="link" onPress={() => router.replace('/')} hitSlop={8} className="flex-row items-center gap-1 self-start">
+      <Ionicons name="chevron-back" size={18} color={COLORS.pitch} />
+      <Text className="text-sm font-semibold text-pitch">To the app</Text>
+    </Pressable>
+  );
+}
 
 /** One of a few. */
 export function Choice<T extends string>({ title, hint, value, options, onPick }: { title: string; hint?: string; value: string; options: [T, string][]; onPick: (v: T) => void }) {
@@ -34,7 +53,7 @@ export function Toggle({ label, hint, value, onChange }: { label: string; hint?:
         <Text className="text-sm font-bold text-white">{label}</Text>
         {hint && <Text className="text-xs leading-4 text-ink-soft">{hint}</Text>}
       </View>
-      <Switch accessibilityLabel={label} value={value} onValueChange={onChange} trackColor={{ true: COLORS.pitch, false: COLORS.line }} thumbColor="#FFFFFF" />
+      <OnOff label={label} value={value} onChange={onChange} />
     </View>
   );
 }
@@ -96,7 +115,7 @@ export function Arranger<T extends string>({ list, label, locked = [], onChange 
           {locked.includes(id) ? (
             <Text className="text-xs text-ink-soft">Always shown</Text>
           ) : (
-            <Switch accessibilityLabel={`Show ${label(id)}`} value={shown} onValueChange={() => onChange(toggled(list, id))} trackColor={{ true: COLORS.pitch, false: COLORS.line }} thumbColor="#FFFFFF" />
+            <OnOff label={`Show ${label(id)}`} value={shown} onChange={() => onChange(toggled(list, id))} />
           )}
         </View>
       ))}

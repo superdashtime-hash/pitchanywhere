@@ -4,7 +4,7 @@ import { useState, type ReactNode } from 'react';
 import { Platform, Pressable, Text, View } from 'react-native';
 
 import { CameraSettingsSheet } from '@/components/camera/CameraSettings';
-import { Arranger, Choice, Toggle } from '@/components/controls';
+import { Arranger, Choice, Toggle, ToApp } from '@/components/controls';
 import { Ionicons } from '@/components/Icon';
 import { Avatar } from '@/components/profile/Avatar';
 import { GoalStepper } from '@/components/profile/WeekCard';
@@ -110,6 +110,7 @@ function Page() {
     <Screen>
       {sheet}
       {camera && <CameraSettingsSheet onClose={() => setCamera(false)} />}
+      <ToApp />
       <Header eyebrow="Settings" title="Make it yours" subtitle={profiles.list.length > 1 ? `These are ${nameOf(mine, profiles.list)}’s settings. Every player has their own.` : 'Everything is saved as you change it.'} />
 
       <Card>

@@ -519,9 +519,9 @@ function TrainPage() {
           {cameraOptions && <CameraSettingsSheet onClose={() => setCameraOptions(false)} />}
         </View>
       )}
-      <View className="flex-row gap-2">
+      <View className="flex-row flex-wrap gap-2">
         <Button
-          className="flex-1"
+          className="min-w-32 flex-1"
           label={state.running ? 'Pause' : state.phase === 'ready' ? 'Start without camera' : 'Resume'}
           variant={state.phase === 'ready' ? 'ghost' : 'primary'}
           icon={state.running ? 'pause' : 'play'}

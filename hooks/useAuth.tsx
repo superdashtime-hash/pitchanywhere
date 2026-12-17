@@ -199,6 +199,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const { auth } = await loadFirebase();
       const fa = await import('firebase/auth');
       await fa.signOut(auth);
+      // Firebase says so a moment later. Deleting a player right after must not find the account still signed in.
+      setUser(null);
     } catch (e) {
       throw friendly(e);
     }
