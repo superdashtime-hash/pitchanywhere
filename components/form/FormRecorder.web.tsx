@@ -19,9 +19,10 @@ import { bodyVisible, cameraFit, L, visibleSide } from '@/lib/pose/geometry';
 import { PoseStabilizer } from '@/lib/pose/stabilizer';
 import { cameraErrorText, drawSkeleton, newPictures, openTracker, playerReader } from '@/lib/pose/tracker';
 import { uid } from '@/lib/random';
-import { PICTURE } from '@/lib/video/build';
+import { gapsIn, PICTURE, picturesOfFile } from '@/lib/video/build';
 import type { Take } from '@/lib/video/library';
 import { film, type Filming } from '@/lib/video/recorder';
+import { readVideo } from '@/lib/video/store';
 import { say } from '@/lib/voice';
 
 import type { FormRecorderProps } from './FormRecorder';
@@ -33,6 +34,13 @@ const FIND_MS = 900;
 const STILL_MS = 2000;
 const READY_MS = 3000;
 
+/** Busy devices can't take every picture while recording; the saved video does have them all. */
+function patchy(shots: Shot[]): boolean {
+  if (shots.length < 10) return true;
+  const ts = shots.map((s) => s.t);
+  return gapsIn(ts) > 0.08 || (ts.length - 1) / ((ts[ts.length - 1] - ts[0]) / 1000) < 24;
+}
+
 /** Records one movement, saves the video, studies every picture of it and hands back the 3D result. Only opened after the player agreed to saving. */
 export function FormRecorder({ move, foot, body, experience, onDone, onCancel }: FormRecorderProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -41,6 +49,7 @@ export function FormRecorder({ move, foot, body, experience, onDone, onCancel }:
   const [error, setError] = useState('');
   const [left, setLeft] = useState(0);
   const [share, setShare] = useState(0);
+  const [reading, setReading] = useState(false);
   const [seen, setSeen] = useState(false);
   const [aspect, setAspect] = useState(4 / 3);
   const [again, setAgain] = useState(0);
@@ -166,12 +175,25 @@ export function FormRecorder({ move, foot, body, experience, onDone, onCancel }:
           // The camera is no longer needed.
           stream?.getTracks().forEach((t) => t.stop());
           setOpen(null);
-          const list = [...shots].sort((a, b) => a.t - b.t);
+          let list = [...shots].sort((a, b) => a.t - b.t);
+          let still = standUntil;
           shots = [];
+          if (filmed && patchy(list)) {
+            setReading(true);
+            const file = await readVideo({ id: filmed.id, type: 'video/mp4' }).catch(() => null);
+            const better = file ? await picturesOfFile(file, 0, length + 1000, (x) => !cancelled && setShare(x), () => cancelled).catch(() => []) : [];
+            if (cancelled) return;
+            if (better.length > list.length) {
+              list = better;
+              still = stood;
+            }
+            setReading(false);
+            setShare(0);
+          }
           if (list.length < 10) return failed();
           const { frames, aspect: shape } = await study(list, move.followsBall, (x) => !cancelled && setShare(x), () => cancelled);
           if (cancelled) return;
-          const clip = buildClip(frames, { aspect: shape, body, standUntil });
+          const clip = buildClip(frames, { aspect: shape, body, standUntil: still });
           if (!clip) return failed();
           const report = critique(clip, { move: move.id, foot, experience });
           const id = filmed?.id ?? uid('form');
@@ -343,7 +365,7 @@ export function FormRecorder({ move, foot, body, experience, onDone, onCancel }:
             <Text className="text-center text-2xl font-black text-white">{headline}</Text>
             <ProgressBar value={share} />
             <Text className="text-center text-sm text-ink-soft">
-              {share > 0 ? `Studying every picture: ${Math.round(share * 100)}%` : 'Getting the most accurate body model. It’s a 30 MB download the first time.'}
+              {reading ? 'Taking every picture out of your video' : share > 0 ? `Studying every picture: ${Math.round(share * 100)}%` : 'Getting the most accurate body model. It’s a 30 MB download the first time.'}
             </Text>
           </View>
         )}

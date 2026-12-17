@@ -28,6 +28,7 @@ const when = (at: number) => new Date(at).toLocaleString([], { dateStyle: 'mediu
 export function TakeView({ info, all, host, made, subtitle, onGone }: Props) {
   const player = useRef<HTMLVideoElement | null>(null);
   const [url, setUrl] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
   const [lost, setLost] = useState(false);
   const [model, setModel] = useState<VideoModel | null | undefined>(made);
   const [busy, setBusy] = useState<{ step: BuildStep; share: number } | null>(null);
@@ -118,13 +119,14 @@ export function TakeView({ info, all, host, made, subtitle, onGone }: Props) {
           <video
             ref={player}
             src={url}
-            poster={info.poster}
+            poster={loaded ? undefined : info.poster}
             controls={!busy}
             playsInline
             muted
             preload="auto"
             aria-label={`Video of ${info.title}`}
             onLoadedMetadata={(e) => void knowLength(e.currentTarget)}
+            onLoadedData={() => setLoaded(true)}
             onTimeUpdate={(e) => !busy && setAt(e.currentTarget.currentTime)}
             onSeeked={(e) => !busy && setAt(e.currentTarget.currentTime)}
             onError={() => setLost(true)}

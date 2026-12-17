@@ -110,7 +110,7 @@ export async function addChunk(info: VideoInfo, n: number, chunk: Blob): Promise
   if (n === 0) tell();
 }
 
-export async function readVideo(info: VideoInfo): Promise<Blob | null> {
+export async function readVideo(info: Pick<VideoInfo, 'id' | 'type'>): Promise<Blob | null> {
   const parts = await change<Blob[]>(['chunks'], 'readonly', (get, keep) => {
     const req = get('chunks').getAll(all(info.id));
     req.onsuccess = () => keep(req.result as Blob[]);

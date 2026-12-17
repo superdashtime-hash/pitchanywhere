@@ -56,6 +56,8 @@ export async function picturesOf(video: HTMLVideoElement, from: number, to: numb
   small.height = Math.round(video.videoHeight * shrink);
   const pen = small.getContext('2d')!;
   const shots: Shot[] = [];
+  /** Pictures the browser showed without telling us in time. */
+  let missed = 0;
   const tells = 'requestVideoFrameCallback' in HTMLVideoElement.prototype;
   const pass = async (speed: number, start: number, share: number) => {
     const sought = once(video, 'seeked');
@@ -68,6 +70,7 @@ export async function picturesOf(video: HTMLVideoElement, from: number, to: numb
     let waiting = false;
     let last = performance.now();
     let latest = -1;
+    let shown = 0;
     await new Promise<void>((done) => {
       let over = false;
       const end = () => {
@@ -84,10 +87,12 @@ export async function picturesOf(video: HTMLVideoElement, from: number, to: numb
         else if (video.paused && !waiting) void video.play().catch(() => {});
         if (stopped() || performance.now() - last > STUCK_MS) end();
       }, 250);
-      const next = (_: number, meta?: { mediaTime: number }) => {
+      const next = (_: number, meta?: { mediaTime: number; presentedFrames: number }) => {
         if (over) return;
         const t = (meta?.mediaTime ?? video.currentTime) * 1000;
         if (t > to || stopped()) return end();
+        if (meta && latest >= from && t > latest) missed += Math.max(0, meta.presentedFrames - shown - 1);
+        shown = meta?.presentedFrames ?? 0;
         if (t !== latest) {
           latest = t;
           last = performance.now();
@@ -122,12 +127,30 @@ export async function picturesOf(video: HTMLVideoElement, from: number, to: numb
   };
   try {
     await pass(1, 0, 0.5);
-    if (!stopped() && gapsIn(shots.map((s) => s.t)) > 0.08) await pass(0.5, 0.5, 0.5);
+    if (!stopped() && Math.max(gapsIn(shots.map((s) => s.t)), missed / Math.max(1, missed + shots.length)) > 0.08) await pass(0.5, 0.5, 0.5);
   } finally {
     encoder.close();
     video.playbackRate = 1;
   }
   return shots;
+}
+
+/** The same from a saved video that isn't on the screen. */
+export async function picturesOfFile(file: Blob, from: number, to: number, progress: (share: number) => void, stopped: () => boolean): Promise<Shot[]> {
+  const video = document.createElement('video');
+  const url = URL.createObjectURL(file);
+  video.muted = true;
+  video.playsInline = true;
+  video.src = url;
+  // Videos outside the page don't report their pictures everywhere.
+  video.style.cssText = 'position:fixed;right:0;bottom:0;width:4px;height:4px;opacity:0.01;pointer-events:none';
+  document.body.append(video);
+  try {
+    return await picturesOf(video, from, to, progress, stopped);
+  } finally {
+    video.remove();
+    URL.revokeObjectURL(url);
+  }
 }
 
 export type BuildStep = 'read' | 'study';
