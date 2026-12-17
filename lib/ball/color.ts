@@ -166,6 +166,11 @@ export class BallColor {
       this.ball[i] += (ball[i] / nBall - this.ball[i]) * w;
       this.around[i] += (around[i] / nAround - this.around[i]) * w;
     }
+    this.update(Array.from(ball, (v) => v / nBall), Array.from(around, (v) => v / nAround));
+  }
+
+  /** Rebuilds the lookup table, and how well it tells this ball (shares per colour) from these surroundings. */
+  private update(ball: ArrayLike<number>, around: ArrayLike<number>) {
     const b = soften(this.ball);
     const a = soften(this.around);
     // Colours never seen before count as background.
@@ -173,8 +178,8 @@ export class BallColor {
     let inside = 0;
     let outside = 0;
     for (let i = 0; i < b.length; i++) {
-      inside += (ball[i] / nBall) * this.table[i];
-      outside += (around[i] / nAround) * this.table[i];
+      inside += ball[i] * this.table[i];
+      outside += around[i] * this.table[i];
     }
     this.contrast = Math.max(0.001, inside - outside);
   }
@@ -213,6 +218,19 @@ export class BallColor {
       }
     }
     return n ? total / n : 0;
+  }
+
+  /** What has been learned, to keep. */
+  colours(): { ball: Float32Array; around: Float32Array } {
+    return { ball: this.ball.slice(), around: this.around.slice() };
+  }
+
+  /** Starts from colours learned before, such as a scan of the ball. */
+  load(ball: ArrayLike<number>, around: ArrayLike<number>) {
+    if (ball.length !== this.ball.length || around.length !== this.around.length) return;
+    this.ball.set(ball);
+    this.around.set(around);
+    this.update(ball, around);
   }
 
   /** Learn a ball the player tapped on. Returns its radius in pixels, found by growing until the colour runs out. */

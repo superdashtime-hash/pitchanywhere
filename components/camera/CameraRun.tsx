@@ -3,6 +3,8 @@ import { Text, useWindowDimensions, View } from 'react-native';
 
 import { Button, formatSeconds } from '@/components/ui';
 import { COLORS } from '@/constants/options';
+import { startBallScan, useBallScanWanted } from '@/hooks/useBallScan';
+import { useCameraSettings } from '@/hooks/useCameraSettings';
 import { useCast, useCastView } from '@/hooks/useCast';
 import { useVideoConsent } from '@/hooks/useVideoConsent';
 import { ballStats } from '@/lib/cast/ball';
@@ -66,7 +68,9 @@ export function CameraRun({ steps, film, onDone, onClose }: { steps: RunStep[]; 
 
   const step = steps[idx];
   const key = `${idx}-${step.id}`;
-  const running = status === 'ready' && !paused && !adjusting;
+  const scanning = useBallScanWanted();
+  const { ballScan } = useCameraSettings();
+  const running = status === 'ready' && !paused && !adjusting && !scanning;
 
   const restartClock = () => {
     clock.current = { elapsed: 0, last: Date.now() };
@@ -200,7 +204,7 @@ export function CameraRun({ steps, film, onDone, onClose }: { steps: RunStep[]; 
           onFrame={onFrame}
           tv={tv}
         />
-        {status === 'loading' ? (
+        {scanning ? null : status === 'loading' ? (
           <CameraLoading />
         ) : isLive ? (
           <View pointerEvents="none" className="absolute inset-x-3 top-3 gap-2">
@@ -223,7 +227,12 @@ export function CameraRun({ steps, film, onDone, onClose }: { steps: RunStep[]; 
             <BallSeenLine ball={ball} />
           </View>
         )}
-        {status === 'ready' && <CameraSettingsButton onOpen={() => setAdjusting(true)} onClose={() => setAdjusting(false)} />}
+        {status === 'ready' && !scanning && !isLive && followsBall(step.kind) && !ballScan && (
+          <View pointerEvents="box-none" className="absolute inset-x-3 bottom-20 items-center">
+            <Button label="Scan your ball for better tracking" icon="scan" variant="secondary" onPress={startBallScan} />
+          </View>
+        )}
+        {status === 'ready' && !scanning && <CameraSettingsButton onOpen={() => setAdjusting(true)} onClose={() => setAdjusting(false)} />}
       </View>
       <View className="flex-row gap-2 p-2">
         <Button className="flex-1" label={paused ? 'Resume' : 'Pause'} icon={paused ? 'play' : 'pause'} variant="secondary" disabled={status !== 'ready'} onPress={() => setPaused(!paused)} />

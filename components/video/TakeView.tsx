@@ -7,6 +7,7 @@ import type { StudioHost } from '@/components/form/studioHost';
 import { Ionicons } from '@/components/Icon';
 import { Button, Card, formatSeconds, ProgressBar, type IconName } from '@/components/ui';
 import { COLORS } from '@/constants/options';
+import { useCameraSettings } from '@/hooks/useCameraSettings';
 import { FILMS } from '@/lib/form/moves';
 import { buildFromVideo, knowLength, type BuildStep } from '@/lib/video/build';
 import { bytesText, fileName, PART_MS, partFrom, type VideoInfo } from '@/lib/video/library';
@@ -26,6 +27,7 @@ const when = (at: number) => new Date(at).toLocaleString([], { dateStyle: 'mediu
 
 /** Web only. One saved video: watch it, turn it into a 3D model, keep a copy or delete it. */
 export function TakeView({ info, all, host, made, subtitle, onGone }: Props) {
+  const camera = useCameraSettings();
   const player = useRef<HTMLVideoElement | null>(null);
   const [url, setUrl] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -75,7 +77,7 @@ export function TakeView({ info, all, host, made, subtitle, onGone }: Props) {
     setProblem('');
     setBusy({ step: 'read', share: 0 });
     try {
-      const built = await buildFromVideo(video, info, part, { body, experience: host.experience }, (step, share) => !stopped() && setBusy({ step, share }), stopped);
+      const built = await buildFromVideo(video, info, part, { body, experience: host.experience, ballScan: camera.ballScan }, (step, share) => !stopped() && setBusy({ step, share }), stopped);
       if (stopped()) return;
       if (!built) setProblem('I couldn’t see you well enough in this part. Your head and feet have to be in the picture, in good light.');
       else {

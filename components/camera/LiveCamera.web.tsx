@@ -4,6 +4,8 @@ import { View } from 'react-native';
 import { SavingMark, type SavingState } from '@/components/video/SavingMark';
 import { useCameraSettings, useCameraZoom } from '@/hooks/useCameraSettings';
 import { useShareCamera } from '@/hooks/useShareCamera';
+import { BallScanOverlay } from '@/components/camera/BallScanOverlay';
+import { cameraOpened } from '@/hooks/useBallScan';
 import { BallFinder } from '@/lib/ball/finder';
 import { tapToPicture } from '@/lib/ball/tracker';
 import { canSee, createAnalyzer, type Analyzer } from '@/lib/pose/analyzers';
@@ -38,6 +40,8 @@ export function LiveCamera(props: LiveCameraProps) {
     let stream: MediaStream | null = null;
     /** The video of the current set. */
     let filming: Filming | null = null;
+    let closeScan = () => {};
+    let finderScan = look.current.ballScan;
 
     (async () => {
       try {
@@ -52,6 +56,7 @@ export function LiveCamera(props: LiveCameraProps) {
         video.muted = true;
         await video.play();
         if (cancelled) return;
+        closeScan = cameraOpened();
 
         const aspect = (video.videoWidth || 640) / (video.videoHeight || 480);
         const readPlayer = playerReader(landmarker, new PoseStabilizer(aspect));
@@ -104,7 +109,12 @@ export function LiveCamera(props: LiveCameraProps) {
             p.onSeen(good);
           }
           const follow = followsBall(p.kind);
-          if (follow) finderRef.current ??= new BallFinder();
+          // A new scan of the ball means starting over with it.
+          if (finderScan !== look.current.ballScan) {
+            finderScan = look.current.ballScan;
+            finderRef.current = null;
+          }
+          if (follow) finderRef.current ??= new BallFinder(finderScan);
           const finder = follow ? finderRef.current : null;
           const fix = finder?.update(video, pose, vt) ?? null;
           if (fix) {
@@ -169,6 +179,7 @@ export function LiveCamera(props: LiveCameraProps) {
       void filming?.stop();
       stream?.getTracks().forEach((t) => t.stop());
       finderRef.current = null;
+      closeScan();
     };
     // Another camera or picture size means opening it again.
   }, [options.deviceId, options.facing, options.quality]);
@@ -186,6 +197,7 @@ export function LiveCamera(props: LiveCameraProps) {
       <video ref={videoRef} playsInline muted aria-label="Your camera" onResize={(e) => measure(e.currentTarget)} onLoadedMetadata={(e) => measure(e.currentTarget)} style={picture} />
       <canvas ref={canvasRef} style={picture} onClick={onTap} />
       <SavingMark {...saving} />
+      <BallScanOverlay video={videoRef} fit={fit} aspect={videoAspect} onDone={props.onScanDone} />
     </View>
   );
 }

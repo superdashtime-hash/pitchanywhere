@@ -3,6 +3,7 @@
  * there is time for the most accurate model, and no moment is skipped. These pictures only ever exist in memory.
  */
 import { BallFinder } from '@/lib/ball/finder';
+import type { BallScan } from '@/lib/ball/scan';
 import type { RawFrame } from '@/lib/form/clip';
 import { L, type Landmark, type PoseFrame } from '@/lib/pose/geometry';
 import { createBallDetector, createStudyLandmarker } from '@/lib/pose/tracker';
@@ -37,7 +38,13 @@ export function pickPlayer(people: PoseFrame[], last: { x: number; y: number; ta
   return best;
 }
 
-export async function study(shots: Shot[], followBall: boolean, progress: (share: number) => void, stopped: () => boolean): Promise<{ frames: RawFrame[]; aspect: number }> {
+export async function study(
+  shots: Shot[],
+  followBall: boolean,
+  progress: (share: number) => void,
+  stopped: () => boolean,
+  ballScan: BallScan | null = null,
+): Promise<{ frames: RawFrame[]; aspect: number }> {
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
   if (followBall) await createBallDetector().catch(() => {});
@@ -48,7 +55,7 @@ export async function study(shots: Shot[], followBall: boolean, progress: (share
   });
   try {
     for (;;) {
-      const finder = followBall ? new BallFinder() : null;
+      const finder = followBall ? new BallFinder(ballScan) : null;
       if (finder) await new Promise((r) => setTimeout(r, 0)); // Lets it pick up the detector.
       const frames: RawFrame[] = [];
       const took: number[] = [];

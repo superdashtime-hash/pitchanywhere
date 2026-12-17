@@ -16,6 +16,9 @@ import { buildClip } from '@/lib/form/clip';
 import { openEncoder, type Encoder } from '@/lib/form/encode';
 import { critique } from '@/lib/form/critique';
 import { study, type Shot } from '@/lib/form/study';
+import { scanRadius } from '@/lib/ball/scan';
+import { cameraOpened, useBallScanWanted } from '@/hooks/useBallScan';
+import { BallScanOverlay } from '@/components/camera/BallScanOverlay';
 import { bodyVisible, cameraFit, L, visibleSide } from '@/lib/pose/geometry';
 import { PoseStabilizer } from '@/lib/pose/stabilizer';
 import { cameraErrorText, drawSkeleton, newPictures, openTracker, playerReader } from '@/lib/pose/tracker';
@@ -66,6 +69,10 @@ export function FormRecorder({ move, foot, body, experience, onDone, onCancel }:
   useCameraZoom(open, options.zoom);
   const stop = useRef(() => {});
   const adjusting = useRef(false);
+  // Paused too while the ball is scanned.
+  const scanning = useBallScanWanted();
+  const scanningNow = useRef(false);
+  scanningNow.current = scanning;
   const done = useRef(onDone);
   done.current = onDone;
 
@@ -93,6 +100,7 @@ export function FormRecorder({ move, foot, body, experience, onDone, onCancel }:
     let stream: MediaStream | null = null;
     let encoder: Encoder | null = null;
     let filming: Filming | null = null;
+    let closeScan = () => {};
 
     (async () => {
       try {
@@ -107,6 +115,7 @@ export function FormRecorder({ move, foot, body, experience, onDone, onCancel }:
         await video.play();
         if (cancelled) return;
         setOpen(s);
+        closeScan = cameraOpened();
         const ratio = (video.videoWidth || 640) / (video.videoHeight || 480);
         const read = playerReader(landmarker, new PoseStabilizer(ratio));
         const small = document.createElement('canvas');
@@ -193,9 +202,10 @@ export function FormRecorder({ move, foot, body, experience, onDone, onCancel }:
             setShare(0);
           }
           if (list.length < 10) return failed();
-          const { frames, aspect: shape } = await study(list, move.followsBall, (x) => !cancelled && setShare(x), () => cancelled);
+          const scan = look.current.ballScan;
+          const { frames, aspect: shape } = await study(list, move.followsBall, (x) => !cancelled && setShare(x), () => cancelled, scan);
           if (cancelled) return;
-          const clip = buildClip(frames, { aspect: shape, body, standUntil: still });
+          const clip = buildClip(frames, { aspect: shape, body, standUntil: still, ballRadius: scanRadius(scan) });
           if (!clip) return failed();
           const report = critique(clip, { move: move.id, foot, experience });
           const id = filmed?.id ?? uid('form');
@@ -217,7 +227,7 @@ export function FormRecorder({ move, foot, body, experience, onDone, onCancel }:
           if (cancelled || at === 'study') return;
           raf = requestAnimationFrame(loop);
           const now = performance.now();
-          if (adjusting.current && at !== 'find') {
+          if ((adjusting.current || scanningNow.current) && at !== 'find') {
             cut();
             go('find');
           }
@@ -246,7 +256,7 @@ export function FormRecorder({ move, foot, body, experience, onDone, onCancel }:
           }
           const gone = now - since;
           if (at === 'find') {
-            if (!inView || adjusting.current) since = now;
+            if (!inView || adjusting.current || scanningNow.current) since = now;
             else if (gone > FIND_MS) {
               go('still');
               roll();
@@ -289,6 +299,7 @@ export function FormRecorder({ move, foot, body, experience, onDone, onCancel }:
       // Cancelled halfway: that recording isn't kept.
       void filming?.discard();
       stream?.getTracks().forEach((t) => t.stop());
+      closeScan();
     };
     // Another camera or picture size means opening it again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -328,6 +339,7 @@ export function FormRecorder({ move, foot, body, experience, onDone, onCancel }:
       <View className="flex-1 overflow-hidden">
         <video ref={videoRef} playsInline muted aria-label="Your camera" onResize={(e) => measure(e.currentTarget)} onLoadedMetadata={(e) => measure(e.currentTarget)} style={picture} />
         <canvas ref={canvasRef} style={picture} />
+        {(phase === 'find' || phase === 'still' || phase === 'ready') && <BallScanOverlay video={videoRef} fit={picture.objectFit} aspect={aspect} />}
         {phase === 'loading' && (
           <View className="absolute inset-0 items-center justify-center gap-2 bg-ink/80 px-6">
             <Ionicons name="hourglass-outline" size={28} color={COLORS.pitch} />
@@ -335,7 +347,7 @@ export function FormRecorder({ move, foot, body, experience, onDone, onCancel }:
             <Text className="text-center text-xs text-ink-soft">🔒 As you agreed, this recording is saved as a video on this device only. You can delete it any time.</Text>
           </View>
         )}
-        {(phase === 'find' || phase === 'still' || phase === 'ready') && (
+        {!scanning && (phase === 'find' || phase === 'still' || phase === 'ready') && (
           <View className="absolute inset-x-3 top-3 items-center gap-1 rounded-2xl bg-ink/80 p-4">
             <Text className={`text-3xl font-black ${phase === 'find' ? 'text-amber' : 'text-pitch'}`}>{headline}</Text>
             {phase === 'ready' ? (
@@ -371,7 +383,7 @@ export function FormRecorder({ move, foot, body, experience, onDone, onCancel }:
             </Text>
           </View>
         )}
-        {(phase === 'find' || phase === 'still' || phase === 'ready' || phase === 'go') && (
+        {!scanning && (phase === 'find' || phase === 'still' || phase === 'ready' || phase === 'go') && (
           <CameraSettingsButton
             onOpen={() => {
               adjusting.current = true;

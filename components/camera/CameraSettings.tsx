@@ -1,3 +1,4 @@
+import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Modal, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 
@@ -7,10 +8,12 @@ import { Button } from '@/components/ui';
 import { useSaveQuestion } from '@/components/video/SaveQuestion';
 import { COLORS } from '@/constants/options';
 import { useAppState } from '@/hooks/useAppState';
+import { cameraIsOpen, startBallScan } from '@/hooks/useBallScan';
 import { cameraCan, setCameraSettings, useCameraSettings } from '@/hooks/useCameraSettings';
 import { useCast } from '@/hooks/useCast';
 import { setVideoConsent, useVideoConsent } from '@/hooks/useVideoConsent';
 import { isFirebaseConfigured } from '@/lib/firebase';
+import { BALL_SIZES } from '@/lib/ball/scan';
 import { CAMERA_DEFAULTS } from '@/lib/pose/cameraOptions';
 
 /** Round button over the camera picture. `onOpen` should pause, `onClose` carry on. */
@@ -32,6 +35,17 @@ export function CameraSettingsButton({ onOpen, onClose }: { onOpen: () => void; 
       </Pressable>
       {open && (
         <CameraSettingsSheet
+          inCamera
+          onScan={
+            cameraIsOpen()
+              ? () => {
+                  // The camera screen pauses itself while the ball is scanned.
+                  setOpen(false);
+                  onClose();
+                  startBallScan();
+                }
+              : undefined
+          }
           onClose={() => {
             setOpen(false);
             onClose();
@@ -60,7 +74,7 @@ function RelayQuestion() {
 }
 
 /** Covers only the lower part, so the player sees the picture change. */
-export function CameraSettingsSheet({ onClose }: { onClose: () => void }) {
+export function CameraSettingsSheet({ onClose, onScan, inCamera = false }: { onClose: () => void; onScan?: () => void; inCamera?: boolean }) {
   const s = useCameraSettings();
   const { settings, setSettings } = useAppState();
   const saves = useVideoConsent()?.answer === 'yes';
@@ -135,6 +149,31 @@ export function CameraSettingsSheet({ onClose }: { onClose: () => void }) {
               onPick={(quality) => setCameraSettings({ quality })}
             />
             <Toggle label="Mirror the picture" value={s.mirror} onChange={(mirror) => setCameraSettings({ mirror })} />
+            <View className="gap-2 rounded-2xl border border-ink-line p-3">
+              <Text className="text-base font-bold text-white">Your ball</Text>
+              <Text className="text-sm leading-5 text-slate-200">
+                {s.ballScan
+                  ? `Scanned: ${BALL_SIZES[s.ballScan.size].label.toLowerCase()}. The camera knows it from the first moment, also lying still, and its size tells how far away it is.`
+                  : 'Scan your ball so the camera knows its colours and size. It finds it sooner, loses it less, and the 3D model shows it at the right distance.'}
+              </Text>
+              {onScan || !inCamera ? (
+                <View className="flex-row gap-2">
+                  <Button
+                    className="flex-1"
+                    label={s.ballScan ? 'Scan again' : 'Scan your ball'}
+                    icon="scan"
+                    onPress={() => {
+                      if (onScan) return onScan();
+                      onClose();
+                      router.push('/camera/scan');
+                    }}
+                  />
+                  {s.ballScan && <Button label="Forget" variant="secondary" onPress={() => setCameraSettings({ ballScan: null })} />}
+                </View>
+              ) : (
+                <Text className="text-xs text-ink-soft">You can scan it in Settings → Camera, or from a ball drill.</Text>
+              )}
+            </View>
             <Toggle label="Draw my skeleton" value={s.skeleton} onChange={(skeleton) => setCameraSettings({ skeleton })} />
             <Toggle label="Draw the ball and its trail" value={s.ball} onChange={(ball) => setCameraSettings({ ball })} />
             <Toggle label="Show my camera on the TV" value={settings.tvCamera} onChange={(tvCamera) => setSettings({ tvCamera })} />
@@ -151,7 +190,7 @@ export function CameraSettingsSheet({ onClose }: { onClose: () => void }) {
             {sheet}
             <Text className="text-xs leading-4 text-ink-soft">Counting and coaching work the same with the drawings off.</Text>
             <Button label="Done" onPress={onClose} />
-            <Button label="Reset camera settings" variant="ghost" onPress={() => setCameraSettings(CAMERA_DEFAULTS)} />
+            <Button label="Reset camera settings" variant="ghost" onPress={() => setCameraSettings({ ...CAMERA_DEFAULTS, ballScan: s.ballScan })} />
           </ScrollView>
         </View>
       </View>

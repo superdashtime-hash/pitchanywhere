@@ -7,6 +7,7 @@
  *
  * Space: metres, y up from the floor, x to the right of the picture, z towards the camera.
  */
+import { ballPath } from '@/lib/form/ballPath';
 import { fitLengths, FROM_LANDMARK, J, JOINT_COUNT, type BoneLengths } from '@/lib/form/body';
 import { L, type Landmark } from '@/lib/pose/geometry';
 import type { BodyProfile } from '@/lib/types';
@@ -350,10 +351,15 @@ export interface BuildOptions {
   body: BodyProfile;
   /** The player stood tall and still until this time, which shows which way is up. Not part of the result. */
   standUntil?: number;
+  /** The ball's real radius in metres, when the player scanned it. */
+  ballRadius?: number | null;
 }
 
+/** A phone camera sees about 68° along the long side of its picture. Returns how far, in picture heights, the eye is from the picture. */
+export const focalOf = (aspect: number) => Math.max(aspect, 1) / 2 / Math.tan((34 * Math.PI) / 180);
+
 /** Null when the player wasn't seen for long enough to build anything. */
-export function buildClip(raw: RawFrame[], { aspect, body, standUntil = -Infinity }: BuildOptions): Clip | null {
+export function buildClip(raw: RawFrame[], { aspect, body, standUntil = -Infinity, ballRadius }: BuildOptions): Clip | null {
   const frames = untangle(raw, aspect);
   const seen = frames.filter((f) => f.image && f.world);
   const moving = seen.filter((f) => f.t > standUntil);
@@ -473,7 +479,14 @@ export function buildClip(raw: RawFrame[], { aspect, body, standUntil = -Infinit
     const near = footY.slice(Math.max(stillAt.length, f - reach), f + reach + 1).sort((a, b) => a - b);
     return near[Math.floor(near.length * 0.85)];
   });
-  const originX = median(at.map((_, i) => ((curves[J.lHip].ix[i + stillAt.length] + curves[J.rHip].ix[i + stillAt.length]) / 2) * aspect));
+  // Across, in metres from the middle of the picture at the player's distance; the same for the ball.
+  const across = at.map((_, i) => (((curves[J.lHip].ix[i + stillAt.length] + curves[J.rHip].ix[i + stillAt.length]) / 2) * aspect - aspect / 2) / metre[i + stillAt.length]);
+  const originX = median(across);
+  // Towards and away from the camera: someone twice as far away looks half as big. Smoothed harder, as a few
+  // percent of size is already a lot of distance.
+  const far = smooth(ts, perMetre.map((p) => p.v), perMetre.map((p) => p.w), at, 0.005, 420).map((m) => focalOf(aspect) / Math.max(0.02, m));
+  const usual = median(far);
+  const depth = far.map((d) => usual - d);
 
   const air = jumpHeights(
     at.map((_, i) => (floor[i + stillAt.length] - footY[i + stillAt.length]) / metre[i + stillAt.length]),
@@ -485,33 +498,50 @@ export function buildClip(raw: RawFrame[], { aspect, body, standUntil = -Infinit
     const f = i + stillAt.length;
     const p = poses[f];
     const lowest = Math.min(...[J.lHeel, J.rHeel, J.lToe, J.rToe].map((j) => p[j][1])) - 0.02;
-    const hipX = (((curves[J.lHip].ix[f] + curves[J.rHip].ix[f]) / 2) * aspect - originX) / metre[f];
-    const move: Vec = [hipX, air[i] - lowest, 0];
+    const move: Vec = [across[i] - originX, air[i] - lowest, depth[i]];
     p.forEach((v, j) => joints.set(add(v, move), (i * JOINT_COUNT + j) * 3));
   }
 
-  // The ball has no depth of its own, so it goes as far from the camera as the nearest foot.
+  // The ball: fitted flights and rolls, at the depth of whatever touched it.
   const balls = raw.filter((f) => f.ball);
   let ball: Float32Array | null = null;
-  let ballR = 0.11;
+  let ballR = ballRadius ?? 0.11;
   if (balls.length >= 5) {
-    ball = new Float32Array(n * 3).fill(NaN);
-    ballR = Math.max(0.03, Math.min(0.13, median(balls.map((b) => b.ball!.r)) / median(metre)));
-    let k = 0;
-    for (let i = 0; i < n; i++) {
-      while (k < balls.length - 2 && balls[k + 1].t < at[i]) k++;
-      const a = balls[k];
-      const b = balls[k + 1];
-      const f = i + stillAt.length;
-      // Gaps are short enough to bridge with a straight line; gravity over 0.2 s is a few centimetres.
-      if (at[i] < a.t - 20 || at[i] > b.t + 20 || b.t - a.t > 220) continue;
-      const u = Math.max(0, Math.min(1, (at[i] - a.t) / Math.max(1, b.t - a.t)));
-      const x = ((a.ball!.x + (b.ball!.x - a.ball!.x) * u) - originX) / metre[f];
-      const y = Math.max(ballR, (floor[f] - (a.ball!.y + (b.ball!.y - a.ball!.y) * u)) / metre[f]);
-      const feet = [J.lToe, J.rToe].map((j) => Array.from(joints.subarray((i * JOINT_COUNT + j) * 3, (i * JOINT_COUNT + j) * 3 + 3)) as Vec);
-      const near = feet.reduce((m, v) => (Math.hypot(v[0] - x, v[1] - y) < Math.hypot(m[0] - x, m[1] - y) ? v : m));
-      ball.set([x, y, near[2]], i * 3);
-    }
+    const grid = (t: number) => Math.max(0, Math.min(n - 1, Math.round(((t - t0) * fps) / 1000)));
+    if (!ballRadius) ballR = Math.max(0.03, Math.min(0.13, median(balls.map((b) => b.ball!.r)) / median(metre)));
+    // First as if the ball were as far away as the player. That tells how far it really is, from what touched it.
+    // Then once more at that distance: closer to the camera it looks bigger, lower and further out than it is.
+    const eye = focalOf(aspect);
+    const place = (b: RawFrame, z: number | null) => {
+      const f = grid(b.t) + stillAt.length;
+      const player = eye / metre[f];
+      const away = z === null || Number.isNaN(z) ? player : Math.max(0.4, player - (z - depth[grid(b.t)]));
+      // The camera is taken to look level, so the middle of the picture is at its own height.
+      const camera = ((floor[f] - 0.5) * player) / eye;
+      return { t: b.t, x: ((b.ball!.x - aspect / 2) * away) / eye - originX, y: camera - ((b.ball!.y - 0.5) * away) / eye };
+    };
+    const spot = (t: number, j: number): Vec => {
+      const i = (grid(t) * JOINT_COUNT + j) * 3;
+      return [joints[i], joints[i + 1], joints[i + 2]];
+    };
+    const part = (a: number, b: number) => (t: number) => (t < t0 - 100 || t > at[n - 1] + 100 ? null : { line: [spot(t, a), spot(t, b)] as [Vec, Vec], meet: b === J.lToe || b === J.rToe ? 0.6 : undefined });
+    // Feet, shins, thighs and the head, as the solid lines they are.
+    const touchers = [[J.lAnkle, J.lToe], [J.rAnkle, J.rToe], [J.lKnee, J.lAnkle], [J.rKnee, J.rAnkle], [J.lHip, J.lKnee], [J.rHip, J.rKnee], [J.head, J.head]].map(([a, b]) => part(a, b));
+    const rest = (t: number) => depth[grid(t)];
+    // First placed as far away as the player: gravity that looks stronger means the ball was closer than that.
+    const fromPull = (t: number, pull: number) => {
+      const f = grid(t) + stillAt.length;
+      return depth[grid(t)] + (eye / metre[f]) * (1 - 1 / Math.max(0.3, pull));
+    };
+    const first = ballPath(balls.map((b) => place(b, null)), at, ballR, touchers, rest, fromPull);
+    // Then at that depth. If gravity still looks off, it is a little nearer or further still.
+    const placed = (t: number) => first[grid(t) * 3 + 2];
+    const closer = (t: number, pull: number) => {
+      const f = grid(t) + stillAt.length;
+      const z = Number.isNaN(placed(t)) ? depth[grid(t)] : placed(t);
+      return z + (eye / metre[f] - (z - depth[grid(t)])) * (1 - 1 / Math.max(0.3, pull));
+    };
+    ball = ballPath(balls.map((b) => place(b, placed(b.t))), at, ballR, touchers, rest, closer);
   }
 
   // The model also guesses joints outside the picture. Those don't count as seen.

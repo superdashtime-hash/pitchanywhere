@@ -7,6 +7,7 @@
  */
 import { BallColor, findMoved, type Pixels } from '@/lib/ball/color';
 import { Patch } from '@/lib/ball/patch';
+import { BALL_SIZES, scanColours, type BallScan } from '@/lib/ball/scan';
 import { Scene } from '@/lib/ball/scene';
 import { BallTracker, metreInPicture, type BallCandidate, type BallFix } from '@/lib/ball/tracker';
 import { L, visible, type PoseFrame } from '@/lib/pose/geometry';
@@ -103,7 +104,16 @@ export class BallFinder {
     return this.failed || this.detector !== null;
   }
 
-  constructor() {
+  /** Scanned by the player: its colours are known from the start, and nothing has to confirm it's a ball. */
+  private scanned = false;
+
+  constructor(scan?: BallScan | null) {
+    if (scan) {
+      const { ball, around } = scanColours(scan);
+      this.color.load(ball, around);
+      this.scanned = this.color.usable;
+      if (this.scanned) this.taughtSize = BALL_SIZES[scan.size].radius;
+    }
     this.crop.width = CROP;
     this.crop.height = CROP;
     createBallDetector().then(
@@ -226,12 +236,22 @@ export class BallFinder {
       }
     }
 
+    if (!p && !candidates.length && this.scanned) {
+      // A scanned ball is known by its colours alone, also lying still: look everywhere for it.
+      const r = Math.max(2, (this.taughtSize ?? this.size ?? USUAL_RADIUS) * metre * SMALL);
+      for (const s of this.color.findAll(img, r, undefined, null, 2)) {
+        const at = { x: s.x / SMALL, y: s.y / SMALL, r: r / SMALL, score: s.score };
+        // A shirt in the ball's colours is on the body; a ball usually isn't.
+        if (s.score > 0.55 && !(head && Math.hypot(at.x - head.x, at.y - head.y) < head.r)) candidates.push(onBody(at.x, at.y) ? { ...at, score: at.score * 0.6 } : at);
+      }
+    }
+
     // Every frame while searching or when colour can't help, now and then to stay honest otherwise.
     /** Only motion says it's there: not enough to keep the detector away. */
     const vague = candidates.length > 0 && candidates.every((c) => c.vague);
     const placed = candidates.length > 0 && !vague;
     const lost = !this.tracker.locked || t - this.seenAt > 130;
-    const idle = lost || (!this.taughtSize && this.tracker.still);
+    const idle = lost || (!this.taughtSize && !this.scanned && this.tracker.still);
     const scouted = idle ? this.explore(img, moved, t, floor, onBody) : null;
     if (!idle) this.scout.reset();
     const every = (placed && !byLook ? 2 : 1) * (this.detectMs > 45 ? 3 : this.detectMs > 20 ? 2 : 1);
@@ -271,7 +291,7 @@ export class BallFinder {
           this.learn(img, c, t);
           if (byLook && !this.color.usable) candidates[0] = { ...candidates[0], x: c.x, y: c.y };
           byLook = false;
-        } else if (!target && !this.taughtSize && c.score > 0.35 && !found.some((o) => o !== c && o.score > c.score)) {
+        } else if (!target && !this.taughtSize && !this.scanned && c.score > 0.35 && !found.some((o) => o !== c && o.score > c.score)) {
           // The detector knows a ball when it sees one; colour only knows something similar.
           if (p && Math.hypot(c.x - p.x, c.y - p.y) > p.reach) {
             // Two balls, perhaps. The one that flies about is the one being played with.
@@ -314,7 +334,7 @@ export class BallFinder {
         this.learn(img, match, t);
       }
       // Colour can settle on a lamp or a shirt, and those don't fly. If nothing says it's a ball, let go and search again.
-      if (this.detector && !this.taughtSize && t - this.confirmedAt > 900) {
+      if (this.detector && !this.taughtSize && !this.scanned && t - this.confirmedAt > 900) {
         if (this.tracker.ballistic(metre)) this.confirmedAt = t - 400;
         else {
           this.tracker.reset();
@@ -367,7 +387,7 @@ export class BallFinder {
     this.learnedAt = t;
     const size = c.r / (this.metre || 0.4);
     this.size = this.size === null ? size : this.size + (size - this.size) * 0.1;
-    this.color.learn(img, c.x * SMALL, c.y * SMALL, c.r * SMALL, this.taughtSize ? 0.05 : 0.15);
+    this.color.learn(img, c.x * SMALL, c.y * SMALL, c.r * SMALL, this.taughtSize || this.scanned ? 0.05 : 0.15);
   }
 
   /** Everything here is in picture heights. */

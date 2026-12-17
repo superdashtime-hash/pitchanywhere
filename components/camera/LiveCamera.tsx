@@ -3,7 +3,9 @@ import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 
 import { COLORS } from '@/constants/options';
 import { useAppState } from '@/hooks/useAppState';
-import { useCameraSettings } from '@/hooks/useCameraSettings';
+import { cameraOpened, endBallScan, useBallScanWanted } from '@/hooks/useBallScan';
+import { setCameraSettings, useCameraSettings } from '@/hooks/useCameraSettings';
+import { readCameraSettings } from '@/lib/pose/cameraOptions';
 import { WEB_APP_URL } from '@/lib/cast/url';
 import { hostParams } from '@/lib/host';
 import { playerHeight } from '@/lib/pose/player';
@@ -31,6 +33,11 @@ export function LiveCamera(props: LiveCameraProps) {
   useEffect(send, [kind, setKey, active, tv, camera, save]);
   // The picture is in the WebView but the link to the TV is out here, so pass its messages on.
   useEffect(() => tv?.listen((signal) => web.current?.injectJavaScript(`window.__pitchTv && window.__pitchTv(${JSON.stringify(signal)}); true;`)), [tv]);
+  const scanning = useBallScanWanted();
+  useEffect(() => {
+    web.current?.injectJavaScript(`window.__pitchScan && window.__pitchScan(${scanning}); true;`);
+  }, [scanning]);
+  useEffect(() => (permission === 'granted' ? cameraOpened() : undefined), [permission]);
   useEffect(() => {
     if (permission === 'denied') latest.current.onStatus('error', 'Camera permission is off. Turn it on in Android Settings → Apps → PitchAnywhere → Permissions.');
   }, [permission]);
@@ -42,6 +49,11 @@ export function LiveCamera(props: LiveCameraProps) {
     } catch {
       return; // Unrelated message.
     }
+    if ((msg as { type: string }).type === 'pitchanywhere-camera') {
+      // A ball scan made on the page.
+      setCameraSettings(readCameraSettings((msg as unknown as { settings: unknown }).settings));
+      return;
+    }
     if (msg.type !== 'pitchanywhere-live') return;
     const p = latest.current;
     if (msg.event === 'mounted') send();
@@ -49,6 +61,10 @@ export function LiveCamera(props: LiveCameraProps) {
     else if (msg.event === 'reps') p.onReps(msg.count);
     else if (msg.event === 'seen') p.onSeen(msg.seen);
     else if (msg.event === 'ball') p.onBall?.(msg.ball);
+    else if (msg.event === 'scanned') {
+      endBallScan();
+      p.onScanDone?.(msg.saved);
+    }
     else if (msg.event === 'signal') void Promise.resolve(p.tv?.send(msg.signal)).catch(() => {});
     else if (msg.event === 'frame') p.onFrame(msg.frame, msg.summary, msg.setKey);
   };

@@ -1,3 +1,5 @@
+import { readScan, type BallScan } from '@/lib/ball/scan';
+
 /** How the player wants their camera. Kept per device, because every device has different cameras. */
 export interface CameraSettings {
   facing: 'user' | 'environment';
@@ -8,9 +10,11 @@ export interface CameraSettings {
   mirror: boolean;
   skeleton: boolean;
   ball: boolean;
+  /** The player's own ball, scanned with this camera. */
+  ballScan: BallScan | null;
 }
 
-export const CAMERA_DEFAULTS: CameraSettings = { facing: 'user', deviceId: '', quality: 'fast', zoom: 'normal', mirror: true, skeleton: true, ball: true };
+export const CAMERA_DEFAULTS: CameraSettings = { facing: 'user', deviceId: '', quality: 'fast', zoom: 'normal', mirror: true, skeleton: true, ball: true, ballScan: null };
 
 /** Anything missing or odd falls back to the default. */
 export function readCameraSettings(raw: unknown): CameraSettings {
@@ -25,6 +29,7 @@ export function readCameraSettings(raw: unknown): CameraSettings {
     mirror: flag(x.mirror, d.mirror),
     skeleton: flag(x.skeleton, d.skeleton),
     ball: flag(x.ball, d.ball),
+    ballScan: readScan(x.ballScan),
   };
 }
 

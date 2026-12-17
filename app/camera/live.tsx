@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Platform, View } from 'react-native';
 
 import { LiveCamera } from '@/components/camera/LiveCamera';
+import { endBallScan, startBallScan } from '@/hooks/useBallScan';
 import type { LiveCameraMessage, LiveCameraProps } from '@/components/camera/types';
 import { applyCameraSettings } from '@/hooks/useCameraSettings';
 import { useNight } from '@/hooks/useLook';
@@ -32,6 +33,7 @@ export default function EmbeddedCamera() {
       if (camera) applyCameraSettings(readCameraSettings(camera));
       setTarget(t);
     };
+    (window as unknown as { __pitchScan?: (on: boolean) => void }).__pitchScan = (on) => (on ? startBallScan() : endBallScan());
     post({ event: 'mounted' });
   }, []);
 
@@ -73,6 +75,7 @@ export default function EmbeddedCamera() {
           onReps={(count) => post({ event: 'reps', count })}
           onSeen={(seen) => post({ event: 'seen', seen })}
           onBall={(ball) => post({ event: 'ball', ball })}
+          onScanDone={(saved) => post({ event: 'scanned', saved })}
           onFrame={(frame, summary, setKey) => post({ event: 'frame', frame, summary, setKey })}
         />
       )}

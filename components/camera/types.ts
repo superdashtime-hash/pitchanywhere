@@ -28,6 +28,8 @@ export interface LiveCameraProps {
   onFrame: (frame: FrameResult, summary: AnalyzerSummary, setKey: string) => void;
   /** Sent when it changes, for drills that follow the ball. */
   onBall?: (ball: BallStatus) => void;
+  /** The ball scan shown over the picture has ended. */
+  onScanDone?: (saved: boolean) => void;
   /** Also shows the picture on this TV. */
   tv?: CameraLink | null;
   /** Save a video of each set. Only set when the player said yes to that. */
@@ -43,6 +45,7 @@ export type LiveCameraMessage = { type: 'pitchanywhere-live' } & (
   | { event: 'reps'; count: number }
   | { event: 'seen'; seen: boolean }
   | { event: 'ball'; ball: BallStatus }
+  | { event: 'scanned'; saved: boolean }
   | { event: 'signal'; signal: CameraSignal }
   | { event: 'frame'; frame: FrameResult; summary: AnalyzerSummary; setKey: string }
 );

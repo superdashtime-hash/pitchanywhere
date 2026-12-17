@@ -7,7 +7,8 @@ import { CAMERA_EXERCISES } from '@/data/cameraExercises';
 import { DRILLS } from '@/data/drills';
 import { BallTracker, metreInPicture } from '@/lib/ball/tracker';
 import { ADULT, bodyShape, fitLengths, J, toFeet, typicalLengths, validBody } from '@/lib/form/body';
-import { buildClip, joint, jumpHeights, mergedLegs, untangle, type RawFrame, type Vec } from '@/lib/form/clip';
+import { ballPieces } from '@/lib/form/ballPath';
+import { buildClip, focalOf, joint, jumpHeights, mergedLegs, untangle, type RawFrame, type Vec } from '@/lib/form/clip';
 import { Body, critique, flights } from '@/lib/form/critique';
 import { drawBody, makeScene, MeshBuilder, STRIDE } from '@/lib/form/mesh';
 import { FILMS, filmKind, FORM_ISSUES } from '@/lib/form/moves';
@@ -94,15 +95,30 @@ const noise = (a: number) => ((seed = (seed * 16807) % 2147483647) / 2147483647 
 const STAND = 1200;
 
 /** Stands tall, then does the movement. 30 pictures a second with shaky joints. */
-function film(secs: number, f: (t: number) => Pose, opts: { height?: number; fault?: (fr: RawFrame, t: number) => RawFrame; ball?: (t: number) => Vec | null; turn?: number } = {}): RawFrame[] {
+function film(
+  secs: number,
+  f: (t: number) => Pose,
+  opts: { height?: number; fault?: (fr: RawFrame, t: number) => RawFrame; ball?: (t: number) => Vec | null; turn?: number; closer?: (t: number) => number } = {},
+): RawFrame[] {
   const out: RawFrame[] = [];
+  // The camera is 1.05 m up, level, and the player normally stands where 1 m is ZOOM picture heights.
+  const usual = focalOf(ASPECT) / ZOOM;
   for (let t = 0; t < STAND + secs * 1000; t += 33.3) {
     const m = t - STAND;
     const { frame } = person({ turn: opts.turn, ...(m < 0 ? {} : f(m)) }, opts.height);
+    const near = m < 0 ? 0 : (opts.closer?.(m) ?? 0);
+    if (near) {
+      const k = usual / (usual - near);
+      for (const l of frame.image) {
+        l.x = 0.5 + (l.x - 0.5) * k;
+        l.y = 0.5 + (l.y - 0.5) * k;
+      }
+    }
     frame.image.forEach((l) => ((l.x += noise(0.003)), (l.y += noise(0.003))));
     frame.world!.forEach((l) => ((l.x += noise(0.012)), (l.y += noise(0.012)), (l.z += noise(0.03))));
     const b = m >= 0 ? opts.ball?.(m) : null;
-    const raw: RawFrame = { t, ...frame, ball: b ? { x: 0.5 * ASPECT + b[0] * ZOOM, y: 0.92 - b[1] * ZOOM, r: 0.11 * ZOOM } : null };
+    const bz = b ? usual / (usual - b[2]) : 1;
+    const raw: RawFrame = { t, ...frame, ball: b ? { x: 0.5 * ASPECT + b[0] * ZOOM * bz, y: 0.5 + (0.42 - b[1] * ZOOM) * bz, r: 0.11 * ZOOM * bz } : null };
     out.push(m > 0 && opts.fault ? opts.fault(raw, m) : raw);
   }
   return out;
@@ -518,6 +534,82 @@ test('tracking: a limb longer than the player’s own is not believed', () => {
     out = st.update(bad, t);
   }
   assert.ok(Math.abs(out!.image[L.lWrist].y - y) < 0.03);
+});
+
+test('3D: walking towards the camera and back shows as depth', () => {
+  const closer = (t: number) => 1.5 * Math.sin((t / 4000) * Math.PI);
+  const c = build(film(4, () => ({}), { closer }));
+  const hip = (f: number) => (joint(c, f, J.lHip)[2] + joint(c, f, J.rHip)[2]) / 2;
+  const zs = Array.from({ length: c.n }, (_, f) => hip(f));
+  const came = Math.max(...zs) - (zs[0] + zs[zs.length - 1]) / 2;
+  assert.ok(Math.abs(came - 1.5) < 0.25, `came ${came.toFixed(2)} m closer`);
+  // Still on the floor, and still the same size.
+  assert.ok(Math.min(...Array.from({ length: c.n }, (_, f) => joint(c, f, J.lHeel)[1])) > -0.03);
+  const half = Math.round(c.n / 2);
+  assert.ok(Math.abs(joint(c, half, J.head)[1] - joint(c, 0, J.head)[1]) < 0.12);
+});
+
+/** Kick-ups off the right foot, which is forwards, towards the camera. */
+const kickUps = (): Pose => ({ hipR: 35, kneeR: 20 });
+const flight = 0.7;
+const kicked = person({ hipR: 35, kneeR: 20 }).joints;
+/** Joints are from the hips; the floor is under the lowest heel or toe. */
+const low = Math.min(kicked.lHeel[1], kicked.rHeel[1], kicked.lToe[1], kicked.rToe[1]);
+/** The ball is kicked off the instep, between ankle and toes. */
+const toe = [0, 1, 2].map((k) => kicked.rAnkle[k] + 0.6 * (kicked.rToe[k] - kicked.rAnkle[k]) - (k === 1 ? low : 0)) as Vec;
+const ballAt = (t: number): Vec => {
+  const u = (t % (flight * 1000)) / 1000;
+  return [toe[0], toe[1] + 0.11 + (9.81 * flight * u) / 2 - (9.81 * u * u) / 2, toe[2]];
+};
+
+test('ball: flights are filled in where it was hidden, misreads are dropped, and it meets the foot in depth', () => {
+  let n = 0;
+  const raw = film(4.2, kickUps, {
+    ball: (t) => {
+      n++;
+      const u = t % (flight * 1000);
+      // Hidden near every touch, and for a long moment in one flight; a misread now and then.
+      if (u < 90 || u > flight * 1000 - 90 || (t > 1500 && t < 1800) || n % 4 === 0) return null;
+      return n % 23 === 0 ? [1.2, 1.6, 0] : ballAt(t);
+    },
+  });
+  const c = build(raw);
+  assert.ok(c.ball);
+  // The 3D clip starts with the first picture after standing still.
+  const start = raw.find((f) => f.t > STAND)!.t - STAND;
+  let shown = 0;
+  let worst = 0;
+  let deep = 0;
+  for (let f = 0; f < c.n; f++) {
+    const t = (f * 1000) / c.fps + start;
+    const b = [0, 1, 2].map((k) => c.ball![f * 3 + k]) as Vec;
+    if (t < 150 || t > 4000 || Number.isNaN(b[0])) continue;
+    shown++;
+    const want = ballAt(t);
+    worst = Math.max(worst, Math.hypot(b[0] - want[0], b[1] - want[1]));
+    deep = Math.max(deep, Math.abs(b[2] - want[2]));
+  }
+  const due = Array.from({ length: c.n }, (_, f) => (f * 1000) / c.fps + start).filter((t) => t >= 150 && t <= 4000).length;
+  assert.ok(shown > 0.95 * due, `shown ${shown} of ${due}`);
+  assert.ok(worst < 0.06, `off by ${worst.toFixed(2)} m`);
+  assert.ok(deep < 0.15, `off by ${deep.toFixed(2)} m in depth`);
+  // At a touch the ball is as far forward as the foot.
+  const f = Math.round(((3 * flight * 1000 - start) * c.fps) / 1000);
+  const gap = c.ball![f * 3 + 2] - joint(c, f, J.rToe)[2];
+  assert.ok(Math.abs(gap) < 0.15, `ball ${gap.toFixed(2)} m from the foot in depth`);
+});
+
+test('ball: rolling, flying and a misread make separate pieces', () => {
+  const s = [];
+  for (let t = 0; t < 600; t += 33) s.push({ t, x: 0.2 + 2 * (t / 1000), y: 0.11 });
+  for (let t = 660; t < 1300; t += 33) {
+    const u = (t - 660) / 1000;
+    s.push({ t, x: 1.5, y: 0.11 + 3 * u - 4.905 * u * u });
+  }
+  s.splice(25, 0, { t: 900, x: -1, y: 2 });
+  const pieces = ballPieces(s, 0.11);
+  assert.deepEqual(pieces.map((p) => p.kind), ['floor', 'air']);
+  assert.ok(Math.abs(pieces[1].pull - 1) < 0.15);
 });
 
 test('ball: distances follow the player’s real height', () => {

@@ -2,6 +2,7 @@
 import { buildClip } from '@/lib/form/clip';
 import { critique } from '@/lib/form/critique';
 import { openEncoder } from '@/lib/form/encode';
+import { scanRadius, type BallScan } from '@/lib/ball/scan';
 import { study, type Shot } from '@/lib/form/study';
 import type { BodyProfile, Experience } from '@/lib/types';
 import type { VideoInfo } from '@/lib/video/library';
@@ -207,15 +208,15 @@ export async function buildFromVideo(
   video: HTMLVideoElement,
   info: VideoInfo,
   part: { from: number; to: number; standUntil?: number },
-  { body, experience }: { body: BodyProfile; experience?: Experience },
+  { body, experience, ballScan = null }: { body: BodyProfile; experience?: Experience; ballScan?: BallScan | null },
   progress: (step: BuildStep, share: number) => void,
   stopped: () => boolean,
 ): Promise<VideoModel | null> {
   const shots = await picturesOf(video, part.from, part.to, (x) => progress('read', x), stopped);
   if (stopped() || shots.length < 10) return null;
   progress('study', 0);
-  const { frames, aspect } = await study(shots, info.kind === 'strike' || info.kind === 'juggle', (x) => progress('study', x), stopped);
+  const { frames, aspect } = await study(shots, info.kind === 'strike' || info.kind === 'juggle', (x) => progress('study', x), stopped, ballScan);
   if (stopped()) return null;
-  const clip = buildClip(frames, { aspect, body, standUntil: part.standUntil });
+  const clip = buildClip(frames, { aspect, body, standUntil: part.standUntil, ballRadius: scanRadius(ballScan) });
   return clip && { clip, report: critique(clip, { move: info.kind, foot: info.foot, experience }) };
 }

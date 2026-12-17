@@ -5,7 +5,7 @@ import { CAMERA_DEFAULTS, readCameraSettings, videoConstraints, zoomLevel } from
 
 test('odd or missing camera settings fall back to the defaults', () => {
   for (const bad of [null, 'x', 5, {}, { facing: 'up', zoom: 3, mirror: 'no', deviceId: 7 }]) assert.deepEqual(readCameraSettings(bad), CAMERA_DEFAULTS);
-  const mine = { facing: 'environment', deviceId: 'abc', quality: 'sharp', zoom: 'wide', mirror: false, skeleton: false, ball: false } as const;
+  const mine = { facing: 'environment', deviceId: 'abc', quality: 'sharp', zoom: 'wide', mirror: false, skeleton: false, ball: false, ballScan: null } as const;
   assert.deepEqual(readCameraSettings(JSON.parse(JSON.stringify(mine))), mine);
 });
 
