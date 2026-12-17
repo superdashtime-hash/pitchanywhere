@@ -52,7 +52,13 @@ export function film(stream: MediaStream, take: Take, { video, id = uid('video')
   let rec: MediaRecorder;
   const type = TYPES.find((t) => MediaRecorder.isTypeSupported(t));
   try {
-    rec = new MediaRecorder(new MediaStream(stream.getVideoTracks()), { mimeType: type, videoBitsPerSecond: videoBitrate(video.videoWidth || 640, video.videoHeight || 480) });
+    const options: MediaRecorderOptions & { videoKeyFrameIntervalDuration: number } = {
+      mimeType: type,
+      videoBitsPerSecond: videoBitrate(video.videoWidth || 640, video.videoHeight || 480),
+      // MP4 is handed over from key frame to key frame. Without this almost everything would come at the very end, and a crash would lose it.
+      videoKeyFrameIntervalDuration: 1000,
+    };
+    rec = new MediaRecorder(new MediaStream(stream.getVideoTracks()), options);
   } catch {
     onState(false, storageProblem(null));
     return null;
