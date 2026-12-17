@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+import { gapsIn, missingIn } from '@/lib/video/build';
 import { bytesText, fileName, groupVideos, PART_MS, partFrom, readConsent, videoBitrate, type VideoInfo } from '@/lib/video/library';
 
 const video = (over: Partial<VideoInfo>): VideoInfo => ({ id: 'a', source: 'workout', title: 'High Knees', kind: 'run', group: 'g', groupTitle: 'Session', at: 0, ms: 30_000, bytes: 5e6, type: 'video/mp4', ...over });
@@ -33,4 +34,16 @@ test('sizes and file names make sense to people', () => {
   assert.match(fileName(video({ title: 'Toe taps, set 2', at: new Date(2026, 11, 6, 12).getTime() })), /^pitchanywhere-toe-taps-set-2-2026-12-06\.mp4$/);
   assert.match(fileName(video({ title: 'Ø', type: 'video/webm;codecs=vp8' })), /^pitchanywhere-.+\.webm$/);
   assert.ok(videoBitrate(640, 480) < 1.4e6 && videoBitrate(1280, 720) <= 3e6 && videoBitrate(160, 120) >= 9e5);
+});
+
+test('pictures a slow screen skipped are found again', () => {
+  const all = Array.from({ length: 90 }, (_, i) => i * 33.3);
+  assert.equal(missingIn(all, 0, 90 * 33.3).times.length, 0);
+  const kept = all.filter((_, i) => i % 9 < 2 || i === 40); // Mostly skipped, with a few neighbours.
+  const { step, times } = missingIn(kept, 0, 90 * 33.3);
+  assert.ok(Math.abs(step - 33.3) < 0.5);
+  assert.equal(times.length, all.length - kept.length);
+  assert.ok(times.every((t) => all.some((a) => Math.abs(a - t) < 2)));
+  assert.ok(Math.abs(missingIn([], 0, 3330).times.length - 100) <= 1);
+  assert.equal(gapsIn(all), 0);
 });

@@ -10,6 +10,7 @@ const MAX_MS = 3 * 60_000;
 
 export interface Filming {
   id: string;
+  type: string;
   /** Filmed so far, in ms. */
   now: () => number;
   pause: () => void;
@@ -117,6 +118,7 @@ export function film(stream: MediaStream, take: Take, { video, id = uid('video')
   };
   return {
     id,
+    type: info.type,
     now,
     pause: () => {
       if (rec.state !== 'recording') return;

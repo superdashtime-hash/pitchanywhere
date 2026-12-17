@@ -180,7 +180,7 @@ export function FormRecorder({ move, foot, body, experience, onDone, onCancel }:
           shots = [];
           if (filmed && patchy(list)) {
             setReading(true);
-            const file = await readVideo({ id: filmed.id, type: 'video/mp4' }).catch(() => null);
+            const file = await readVideo(filmed).catch(() => null);
             const better = file ? await picturesOfFile(file, 0, length + 1000, (x) => !cancelled && setShare(x), () => cancelled).catch(() => []) : [];
             if (cancelled) return;
             if (better.length > list.length) {

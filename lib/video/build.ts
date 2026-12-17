@@ -11,6 +11,8 @@ import type { VideoModel } from '@/lib/video/store';
 export const PICTURE = 800;
 /** No new picture for this long means the video doesn't play here. */
 const STUCK_MS = 10_000;
+/** Longest time spent on looking up skipped pictures. */
+const LOOK_MS = 60_000;
 
 const once = (el: HTMLElement, event: string, ms = 8000) =>
   new Promise<void>((done) => {
@@ -46,7 +48,26 @@ export function gapsIn(ts: number[]): number {
   return missing / (ts.length + missing);
 }
 
-/** Plays the part once and takes every picture. Waits for the encoder instead of skipping, and looks again slowly if some were missed. */
+/** When the pictures that are missing between `ts` (and up to `from` and `to`) must have been taken, in ms. */
+export function missingIn(ts: number[], from: number, to: number): { step: number; times: number[] } {
+  // Neighbours are the shortest steps; with many missing, the usual step is several pictures long.
+  const steps = ts.slice(1).map((t, i) => t - ts[i]).filter((s) => s > 12).sort((a, b) => a - b);
+  const step = Math.min(50, steps[Math.floor(steps.length * 0.1)] ?? 33.3);
+  const times: number[] = [];
+  const fill = (a: number, b: number) => {
+    const n = Math.round((b - a) / step) - 1;
+    for (let i = 1; i <= n; i++) times.push(a + ((b - a) * i) / (n + 1));
+  };
+  if (!ts.length) fill(from - step, to);
+  else {
+    fill(from - step, ts[0]);
+    ts.slice(1).forEach((t, i) => fill(ts[i], t));
+    fill(ts[ts.length - 1], to);
+  }
+  return { step, times };
+}
+
+/** Plays the part once and takes every picture it gets. What a slow screen skipped is then looked up one by one. */
 export async function picturesOf(video: HTMLVideoElement, from: number, to: number, progress: (share: number) => void, stopped: () => boolean): Promise<Shot[]> {
   await knowLength(video);
   const encoder = openEncoder();
@@ -56,21 +77,16 @@ export async function picturesOf(video: HTMLVideoElement, from: number, to: numb
   small.height = Math.round(video.videoHeight * shrink);
   const pen = small.getContext('2d')!;
   const shots: Shot[] = [];
-  /** Pictures the browser showed without telling us in time. */
-  let missed = 0;
   const tells = 'requestVideoFrameCallback' in HTMLVideoElement.prototype;
-  const pass = async (speed: number, start: number, share: number) => {
+  const play = async () => {
     const sought = once(video, 'seeked');
     video.currentTime = from / 1000;
     await sought;
     video.muted = true;
-    video.playbackRate = speed;
-    const known = shots.map((s) => s.t);
     let pending = 0;
     let waiting = false;
     let last = performance.now();
     let latest = -1;
-    let shown = 0;
     await new Promise<void>((done) => {
       let over = false;
       const end = () => {
@@ -87,16 +103,14 @@ export async function picturesOf(video: HTMLVideoElement, from: number, to: numb
         else if (video.paused && !waiting) void video.play().catch(() => {});
         if (stopped() || performance.now() - last > STUCK_MS) end();
       }, 250);
-      const next = (_: number, meta?: { mediaTime: number; presentedFrames: number }) => {
+      const next = (_: number, meta?: { mediaTime: number }) => {
         if (over) return;
         const t = (meta?.mediaTime ?? video.currentTime) * 1000;
         if (t > to || stopped()) return end();
-        if (meta && latest >= from && t > latest) missed += Math.max(0, meta.presentedFrames - shown - 1);
-        shown = meta?.presentedFrames ?? 0;
         if (t !== latest) {
           latest = t;
           last = performance.now();
-          if (t >= from - 1 && !known.some((k) => Math.abs(k - t) < 4)) {
+          if (t >= from - 1) {
             pen.drawImage(video, 0, 0, small.width, small.height);
             pending++;
             void encoder.save(small).then((picture) => {
@@ -112,7 +126,7 @@ export async function picturesOf(video: HTMLVideoElement, from: number, to: numb
               video.pause();
             }
           }
-          progress(start + (share * Math.max(0, t - from)) / Math.max(1, to - from));
+          progress((0.5 * Math.max(0, t - from)) / Math.max(1, to - from));
         }
         listen();
       };
@@ -125,12 +139,45 @@ export async function picturesOf(video: HTMLVideoElement, from: number, to: numb
     while (pending > 0 && performance.now() < until) await new Promise((r) => setTimeout(r, 20));
     shots.sort((a, b) => a.t - b.t);
   };
+  const lookUp = async () => {
+    const end = Math.min(to, (video.duration || 0) * 1000);
+    const { step, times } = missingIn(shots.map((s) => s.t), from, end);
+    if (times.length < (shots.length + times.length) * 0.03) return;
+    const until = performance.now() + LOOK_MS;
+    const have = shots.map((s) => s.t);
+    for (const [i, t] of times.entries()) {
+      if (stopped() || performance.now() > until) break;
+      const there = once(video, 'seeked', 2000);
+      // The time of the picture that really came up. None comes when it's the one already shown: cameras slow down in the dark.
+      const real = tells
+        ? new Promise<number | null>((done) => {
+            const id = video.requestVideoFrameCallback((_, meta) => done(meta.mediaTime * 1000));
+            void there.then(() =>
+              setTimeout(() => {
+                video.cancelVideoFrameCallback(id);
+                done(null);
+              }, 400),
+            );
+          })
+        : Promise.resolve(t);
+      // A little past its start, so rounding doesn't give the one before.
+      video.currentTime = (t + step * 0.3) / 1000;
+      await there;
+      const at = await real;
+      progress(0.5 + (0.5 * (i + 1)) / times.length);
+      if (at === null || at < from - 1 || at > to || have.some((h) => Math.abs(h - at) < 4)) continue;
+      have.push(at);
+      pen.drawImage(video, 0, 0, small.width, small.height);
+      const picture = await encoder.save(small);
+      if (picture) shots.push({ t: at, picture });
+    }
+    shots.sort((a, b) => a.t - b.t);
+  };
   try {
-    await pass(1, 0, 0.5);
-    if (!stopped() && Math.max(gapsIn(shots.map((s) => s.t)), missed / Math.max(1, missed + shots.length)) > 0.08) await pass(0.5, 0.5, 0.5);
+    await play();
+    if (!stopped()) await lookUp();
   } finally {
     encoder.close();
-    video.playbackRate = 1;
   }
   return shots;
 }
