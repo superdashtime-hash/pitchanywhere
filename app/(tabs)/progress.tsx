@@ -191,14 +191,14 @@ function ProgressPage() {
                       accessibilityRole="checkbox"
                       aria-checked={done}
                       aria-disabled={!unlocked}
-                      className={`flex-1 flex-row items-start gap-2 rounded-xl p-2 ${unlocked ? 'bg-ink/60' : 'opacity-50'}`}
+                      className={`flex-1 gap-0.5 rounded-xl p-2 ${unlocked ? 'bg-ink/60' : 'opacity-50'}`}
                     >
+                      <View className="flex-row items-start gap-2">
                       <Ionicons name={done ? 'checkmark-circle' : unlocked ? 'ellipse-outline' : 'lock-closed-outline'} size={18} color={done ? COLORS.pitch : COLORS.soft} />
-                      <View className="flex-1">
-                        <Text className={`text-sm font-semibold ${done ? 'text-pitch' : 'text-white'}`}>{c.title}</Text>
-                        <Text className="text-xs text-ink-soft">{c.detail}</Text>
-                      </View>
+                      <Text className={`flex-1 text-sm font-semibold ${done ? 'text-pitch' : 'text-white'}`}>{c.title}</Text>
                       <Text className="text-xs font-bold text-amber">+{c.xp}</Text>
+                      </View>
+                      <Text className="text-xs text-ink-soft">{c.detail}</Text>
                     </Pressable>
                     {unlocked && !done && (
                       <Pressable

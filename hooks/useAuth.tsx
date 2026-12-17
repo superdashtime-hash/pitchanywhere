@@ -98,8 +98,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const fb = await loadFirebase();
         const [snap, agreed] = await Promise.all([pullCloud(fb, uid), loadJSON<Agreed | null>(scopedKey(KEYS.synced, profile), null)]);
         // Someone else started playing while this was loading. Their data must not end up in this account.
-        if (active.current !== profile) return;
-        const merged = mergeData(exportRef.current(), snap, agreed?.uid === uid ? agreed : null);
+        const local = exportRef.current(profile);
+        if (!local) return;
+        const merged = mergeData(local, snap, agreed?.uid === uid ? agreed : null);
         if (!importData(merged, profile)) return;
         known.current = knownIds(snap);
         // From here on changes are sent as they happen, also those made during this push.
@@ -150,8 +151,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!user || !player || mergedFor.current !== user.uid) return;
     const uid = user.uid;
     const t = setTimeout(() => {
+      const data = exportRef.current(player);
+      if (!data) return;
       setSync('syncing');
-      const data = exportRef.current();
       loadFirebase()
         .then((fb) => pushCloud(fb, uid, data, known.current))
         .then(() => {

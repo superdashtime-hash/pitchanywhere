@@ -155,7 +155,8 @@ interface AppState {
   logFormCheck: (log: FormCheckLog) => void;
   /** Bumps on every change to synced data (cloud sync watches it). */
   dataVersion: number;
-  exportData: () => SyncedData;
+  /** Null when `profile` isn't the one playing any more. */
+  exportData: (profile?: string) => SyncedData | null;
   /** `profile`: whose data it is. Nothing happens when someone else is playing by now. */
   importData: (d: SyncedData, profile: string) => boolean;
 }
@@ -468,7 +469,10 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   );
 
   const exportData = useCallback(
-    (): SyncedData => ({ progress: progressRef.current, setup: setupRef.current, settings: settingsRef.current, trainer: trainerRef.current }),
+    (profile?: string): SyncedData | null =>
+      profile !== undefined && profilesRef.current.active !== profile
+        ? null
+        : { progress: progressRef.current, setup: setupRef.current, settings: settingsRef.current, trainer: trainerRef.current },
     [],
   );
 
