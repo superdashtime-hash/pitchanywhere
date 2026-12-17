@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { BallColor, type Pixels } from '@/lib/ball/color';
+import { Patch } from '@/lib/ball/patch';
+import { Scene } from '@/lib/ball/scene';
 import { addStats, areaCounts, placeText, TouchDetector } from '@/lib/ball/touches';
 import { BallTracker, GRAVITY, metreInPicture, tapToPicture, type BallCandidate, type BallFix } from '@/lib/ball/tracker';
 import { createAnalyzer } from '@/lib/pose/analyzers';
@@ -193,7 +195,11 @@ test('finds the ball by colour after it moved, and knows when colour cannot help
 
   // A patch with exactly the ball's colours that was there before is background; the ball is the one that moved.
   const decoy = (bx: number, by: number) => picture(160, 120, (x, y) => (Math.hypot(x - bx, y - by) <= 8 || Math.hypot(x - 60, y - 60) <= 8 ? [230, 120, 30] : [150, 150, 140]));
-  const moved = color.find(decoy(110, 60), 8, { x: 82, y: 60, reach: 50 }, decoy(30, 100));
+  const scenery = new Scene();
+  for (let i = 0; i < 6; i++) scenery.update(decoy(30, 100), i * 33);
+  const now = decoy(110, 60);
+  scenery.update(now, 200);
+  const moved = color.find(now, 8, { x: 82, y: 60, reach: 50 }, scenery.moved);
   assert.ok(moved && Math.abs(moved.x - 110) < 1, JSON.stringify(moved));
 
   const taught = new BallColor();
@@ -203,6 +209,87 @@ test('finds the ball by colour after it moved, and knows when colour cannot help
   const same = new BallColor();
   same.learn(scene(40, 60, [150, 150, 140]), 40, 60, 8, 1);
   assert.ok(!same.usable);
+});
+
+test('the scene corrects changing light, also in front of a white wall, and starts over when the camera turns', () => {
+  const textured = (k: number) => picture(160, 120, (x, y) => ((x * 7 + y * 13) % 5 < 2 ? [90 * k, 100 * k, 95 * k] : [150 * k, 150 * k, 140 * k]));
+  const a = new Scene();
+  for (let i = 0; i < 5; i++) a.update(textured(1), i * 33);
+  const dim = textured(0.7);
+  a.update(dim, 165);
+  assert.ok(Math.abs(dim.data[0] - 90) < 4 && a.moved!.every((v) => v === 0), `corrected to ${dim.data[0]}`);
+  a.update(picture(160, 120, (x) => (x % 20 < 10 ? [240, 30, 30] : [20, 20, 240])), 300);
+  assert.equal(a.moved, null);
+
+  // A player changing shade in front of pure white: the light is the same, so the colours must stay as they are.
+  const wall = (shade: number) => picture(160, 120, (x) => (x < 40 ? [shade, shade, shade] : [255, 255, 255]));
+  const b = new Scene();
+  for (let i = 0; i < 5; i++) b.update(wall(60), i * 33);
+  const same = wall(120);
+  b.update(same, 165);
+  assert.equal(same.data[0], 120);
+});
+
+test('the remembered look finds a ball in the colours of its background, and notices it has gone', () => {
+  const noise = (x: number, y: number) => 100 + ((x * 31 + y * 17) % 7) * 6;
+  const view = (bx: number) =>
+    picture(160, 120, (x, y) => {
+      const v = Math.hypot(x - bx, y - 60) <= 8 ? ((Math.floor((x - bx + 20) / 4) + Math.floor((y - 40) / 4)) % 2 ? 60 : 180) : noise(x, y);
+      return [v, v, v];
+    });
+  const patch = new Patch();
+  patch.remember(view(60), 60, 60, 8);
+  const hit = patch.find(view(67), { x: 62, y: 60, reach: 12 });
+  assert.ok(hit && Math.hypot(hit.x - 67, hit.y - 60) < 0.6, JSON.stringify(hit));
+  assert.ok(!patch.changed(view(61), 60, 60));
+  assert.ok(patch.changed(view(120), 60, 60));
+  assert.equal(patch.find(view(120), { x: 60, y: 60, reach: 12 }), null);
+});
+
+test('tracker waits for a ball that went over the top, and picks it up again on its way down', () => {
+  const tr = new BallTracker(ASPECT);
+  const v0 = -5.5;
+  const at = (t: number): BallCandidate => ({ x: 0.6, y: 0.5 + (v0 * t + (GRAVITY * t * t) / 2) * METRE, r: 0.044, score: 0.6 });
+  let gone = 0;
+  let back = 0;
+  for (let f = 0; f < 34; f++) {
+    const c = at(f / 30);
+    const seen = c.y > 0.02;
+    const fix = tr.update(seen ? [c] : [], (f * 1000) / 30, METRE, 0.9);
+    if (!seen) gone++;
+    else if (gone && fix && Math.abs(fix.y - c.y) < 0.02) back++;
+    if (!seen) assert.ok(tr.locked, `let go after ${gone} frames`);
+  }
+  assert.ok(gone > 8 && back > 4, `gone ${gone}, back ${back}`);
+});
+
+/** Juggling on one foot, seen with mistakes: `see` gets the seconds to the nearest contact. */
+function juggle(fps: number, see: (near: number, f: number) => boolean, stray?: (f: number) => number) {
+  const det = new TouchDetector(ASPECT);
+  const t0 = air(3);
+  for (let f = 0; f < fps * t0 * 6.5; f++) {
+    const t = f / fps;
+    const dt = t % t0;
+    const near = Math.min(dt, t0 - dt);
+    const off = stray?.(f) ?? 0;
+    const y = onRight[1] - 3 * dt + (GRAVITY * dt * dt) / 2;
+    const fix = { t: t * 1000, x: (onRight[0] + off) * METRE, y: (y - off) * METRE, r: R * METRE, metre: METRE };
+    det.update(see(near, f) ? fix : null, near < 0.12 ? rightUp : player(), t * 1000);
+  }
+  return det.stats;
+}
+
+test('counts touches the camera never saw: hidden by the leg, few pictures a second, or one wrong position', () => {
+  const wanted = { 'right foot top': 6 };
+  const total = (s: { places: Record<string, number> }) => Object.entries(s.places).filter(([k]) => k.startsWith('right foot')).reduce((a, [, n]) => a + n, 0);
+  for (const [name, s] of Object.entries({
+    hidden: juggle(30, (near) => near > 0.11),
+    slow: juggle(15, () => true),
+    holes: juggle(30, (_, f) => f % 4 !== 1),
+    stray: juggle(30, () => true, (f) => (f % 23 === 11 ? 0.3 : 0)),
+  })) {
+    assert.deepEqual([name, s.touches, s.bestStreak, total(s)], [name, wanted['right foot top'], 6, 6]);
+  }
 });
 
 test('scale, taps and totals', () => {

@@ -8,12 +8,131 @@ export interface Pixels {
   height: number;
 }
 
+export interface Spot {
+  x: number;
+  y: number;
+  score: number;
+}
+/** Where the ball should be and how far it can have got, in pixels. */
+export interface Near {
+  x: number;
+  y: number;
+  reach: number;
+}
+
 const BINS = 8;
 const bin = (d: Uint8ClampedArray, i: number) => (d[i] >> 5) * BINS * BINS + (d[i + 1] >> 5) * BINS + (d[i + 2] >> 5);
+
+/** Spreads each colour a little over its neighbours, so a slightly different shade still counts. */
+function soften(from: Float32Array): Float32Array {
+  let now = from;
+  for (const step of [1, BINS, BINS * BINS]) {
+    const next = new Float32Array(now.length);
+    for (let i = 0; i < now.length; i++) {
+      const at = Math.floor(i / step) % BINS;
+      next[i] = now[i] * 0.8 + (at > 0 ? now[i - step] * 0.1 : 0) + (at < BINS - 1 ? now[i + step] * 0.1 : 0);
+    }
+    now = next;
+  }
+  return now;
+}
+
+/**
+ * The most ball-shaped spots of radius r in a map of "how much is this pixel like the ball" (0..1), best first.
+ * A ball ends where it ends: something bigger (a shirt, a wall, a whole leg) is not it.
+ */
+export function findSpots(like: Float32Array, w: number, h: number, r: number, goal: Near | null, max = 1): Spot[] {
+  const sum = new Float32Array((w + 1) * (h + 1));
+  for (let y = 0; y < h; y++) {
+    let row = 0;
+    for (let x = 0; x < w; x++) {
+      row += like[y * w + x];
+      sum[(y + 1) * (w + 1) + x + 1] = sum[y * (w + 1) + x + 1] + row;
+    }
+  }
+  /** Total likeness in a square, and its area. Parts outside the picture are left out. */
+  const square = (cx: number, cy: number, half: number) => {
+    const x0 = Math.max(0, Math.round(cx - half));
+    const y0 = Math.max(0, Math.round(cy - half));
+    const x1 = Math.min(w, Math.round(cx + half) + 1);
+    const y1 = Math.min(h, Math.round(cy + half) + 1);
+    const total = sum[y1 * (w + 1) + x1] - sum[y0 * (w + 1) + x1] - sum[y1 * (w + 1) + x0] + sum[y0 * (w + 1) + x0];
+    return { total, area: Math.max(1, (x1 - x0) * (y1 - y0)) };
+  };
+  const step = r > 10 || (!goal && r > 5) ? 2 : 1;
+  const found: (Spot & { value: number })[] = [];
+  for (let y = 0; y < h; y += step) {
+    for (let x = 0; x < w; x += step) {
+      const d = goal ? Math.hypot(x - goal.x, y - goal.y) / goal.reach : 0;
+      if (d > 1) continue;
+      const inner = square(x, y, r * 0.7);
+      const score = inner.total / inner.area;
+      if (score < 0.4) continue;
+      const outer = square(x, y, r * 1.7);
+      const ring = (outer.total - inner.total) / Math.max(1, outer.area - inner.area);
+      const value = score - ring - 0.15 * d;
+      if (value <= 0.3) continue;
+      const spot = { x, y, score: Math.min(1, score - ring * 0.5), value };
+      const same = found.findIndex((s) => Math.hypot(s.x - x, s.y - y) < r * 2);
+      if (same < 0) found.push(spot);
+      else if (value > found[same].value) found[same] = spot;
+    }
+  }
+  const out: Spot[] = [];
+  for (const best of found.sort((a, b) => b.value - a.value)) {
+    if (out.length >= max) break;
+    if (out.some((s) => Math.hypot(s.x - best.x, s.y - best.y) < r * 2)) continue;
+    // Centre of mass, for better than whole-pixel accuracy. Smooth positions make touches stand out.
+    let cx = best.x;
+    let cy = best.y;
+    let n = 0;
+    for (let pass = 0; pass < 2; pass++) {
+      let sx = 0;
+      let sy = 0;
+      n = 0;
+      const reach = r * 1.3;
+      for (let y = Math.max(0, Math.ceil(cy - reach)); y <= Math.min(h - 1, cy + reach); y++) {
+        for (let x = Math.max(0, Math.ceil(cx - reach)); x <= Math.min(w - 1, cx + reach); x++) {
+          if (Math.hypot(x - cx, y - cy) > reach) continue;
+          const v = like[y * w + x];
+          if (v < 0.5) continue;
+          sx += x * v;
+          sy += y * v;
+          n += v;
+        }
+      }
+      if (n === 0) break;
+      cx = sx / n;
+      cy = sy / n;
+    }
+    if (n > 0) out.push({ x: cx, y: cy, score: best.score });
+  }
+  return out;
+}
+
+/** The part of a picture within reach, so nothing else needs looking at. */
+function windowOf(width: number, height: number, r: number, near?: Near) {
+  const span = near ? near.reach + r * 2.5 : Infinity;
+  const ox = near ? Math.max(0, Math.floor(near.x - span)) : 0;
+  const oy = near ? Math.max(0, Math.floor(near.y - span)) : 0;
+  const w = Math.min(width, near ? Math.ceil(near.x + span) : Infinity) - ox;
+  const h = Math.min(height, near ? Math.ceil(near.y + span) : Infinity) - oy;
+  return { ox, oy, w, h, goal: near ? { x: near.x - ox, y: near.y - oy, reach: near.reach } : null };
+}
+
+/** Ball-sized things that moved, whatever their colour. For a ball that is only a blur, or looks like its background. */
+export function findMoved(moved: Uint8Array, width: number, height: number, r: number, near?: Near, max = 1): Spot[] {
+  const { ox, oy, w, h, goal } = windowOf(width, height, r, near);
+  if (w < 3 || h < 3) return [];
+  const like = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) like[y * w + x] = moved[(y + oy) * width + x + ox];
+  return findSpots(like, w, h, r, goal, max).map((s) => ({ x: s.x + ox, y: s.y + oy, score: s.score }));
+}
 
 export class BallColor {
   private ball = new Float32Array(BINS ** 3);
   private around = new Float32Array(BINS ** 3);
+  private table = new Float32Array(BINS ** 3);
   /** 0..1: how well colour alone tells the ball from its surroundings. Low for a white ball on a white wall. */
   contrast = 0;
 
@@ -47,107 +166,53 @@ export class BallColor {
       this.ball[i] += (ball[i] / nBall - this.ball[i]) * w;
       this.around[i] += (around[i] / nAround - this.around[i]) * w;
     }
+    const b = soften(this.ball);
+    const a = soften(this.around);
+    // Colours never seen before count as background.
+    for (let i = 0; i < b.length; i++) this.table[i] = b[i] / (b[i] + a[i] + 0.004);
     let inside = 0;
     let outside = 0;
-    for (let i = 0; i < ball.length; i++) {
-      inside += (ball[i] / nBall) * this.likeness(i);
-      outside += (around[i] / nAround) * this.likeness(i);
+    for (let i = 0; i < b.length; i++) {
+      inside += (ball[i] / nBall) * this.table[i];
+      outside += (around[i] / nAround) * this.table[i];
     }
-    this.contrast = Math.max(0, inside - outside);
-  }
-
-  private likeness(b: number) {
-    // Colours never seen before count as background.
-    return this.ball[b] / (this.ball[b] + this.around[b] + 0.004);
+    this.contrast = Math.max(0.001, inside - outside);
   }
 
   /**
-   * The most ball-like spot of radius r. `near` is where the ball should be and how far it can have got.
-   * `earlier` is the same view a moment ago: anything that looks the same in both is background, however
-   * ball-like its colours are. Leave it out for a ball that may be lying still.
+   * The most ball-like spot of radius r. `moved` leaves out everything that didn't move, however ball-like its
+   * colours are. Leave it away for a ball that may be lying still.
    */
-  find(img: Pixels, r: number, near?: { x: number; y: number; reach: number }, earlier?: Pixels): { x: number; y: number; score: number } | null {
-    // Only look at the part of the picture that matters. Coordinates below are relative to (ox, oy).
-    const span = near ? near.reach + r * 2.5 : Infinity;
-    const ox = near ? Math.max(0, Math.floor(near.x - span)) : 0;
-    const oy = near ? Math.max(0, Math.floor(near.y - span)) : 0;
-    const w = Math.min(img.width, near ? Math.ceil(near.x + span) : Infinity) - ox;
-    const h = Math.min(img.height, near ? Math.ceil(near.y + span) : Infinity) - oy;
-    if (w < 3 || h < 3) return null;
-    const goal = near && { x: near.x - ox, y: near.y - oy, reach: near.reach };
+  find(img: Pixels, r: number, near?: Near, moved?: Uint8Array | null): Spot | null {
+    return this.findAll(img, r, near, moved, 1)[0] ?? null;
+  }
+
+  findAll(img: Pixels, r: number, near?: Near, moved?: Uint8Array | null, max = 1): Spot[] {
+    const { ox, oy, w, h, goal } = windowOf(img.width, img.height, r, near);
+    if (w < 3 || h < 3) return [];
     const like = new Float32Array(w * h);
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
-        const i = ((y + oy) * img.width + x + ox) * 4;
-        let v = this.likeness(bin(img.data, i));
-        if (earlier && v > 0.2) {
-          const change = Math.abs(img.data[i] - earlier.data[i]) + Math.abs(img.data[i + 1] - earlier.data[i + 1]) + Math.abs(img.data[i + 2] - earlier.data[i + 2]);
-          if (change < 40) v *= 0.2;
-        }
-        like[y * w + x] = v;
+        const i = (y + oy) * img.width + x + ox;
+        const v = this.table[bin(img.data, i * 4)];
+        like[y * w + x] = moved && !moved[i] ? v * 0.2 : v;
       }
     }
-    const sum = new Float32Array((w + 1) * (h + 1));
-    for (let y = 0; y < h; y++) {
-      let row = 0;
-      for (let x = 0; x < w; x++) {
-        row += like[y * w + x];
-        sum[(y + 1) * (w + 1) + x + 1] = sum[y * (w + 1) + x + 1] + row;
+    return findSpots(like, w, h, r, goal, max).map((s) => ({ x: s.x + ox, y: s.y + oy, score: s.score }));
+  }
+
+  /** 0..1: how much the spot at (cx, cy) looks like the learned ball. */
+  match(img: Pixels, cx: number, cy: number, r: number): number {
+    let n = 0;
+    let total = 0;
+    for (let y = Math.max(0, Math.ceil(cy - r * 0.8)); y <= Math.min(img.height - 1, cy + r * 0.8); y++) {
+      for (let x = Math.max(0, Math.ceil(cx - r * 0.8)); x <= Math.min(img.width - 1, cx + r * 0.8); x++) {
+        if (Math.hypot(x - cx, y - cy) > r * 0.8) continue;
+        total += this.table[bin(img.data, (y * img.width + x) * 4)];
+        n++;
       }
     }
-    /** Average likeness in a square, plus its total and area. Parts outside the picture are left out. */
-    const square = (cx: number, cy: number, half: number) => {
-      const x0 = Math.max(0, Math.round(cx - half));
-      const y0 = Math.max(0, Math.round(cy - half));
-      const x1 = Math.min(w, Math.round(cx + half) + 1);
-      const y1 = Math.min(h, Math.round(cy + half) + 1);
-      const total = sum[y1 * (w + 1) + x1] - sum[y0 * (w + 1) + x1] - sum[y1 * (w + 1) + x0] + sum[y0 * (w + 1) + x0];
-      return { total, area: Math.max(1, (x1 - x0) * (y1 - y0)) };
-    };
-    const step = r > 10 ? 2 : 1;
-    let best: { x: number; y: number; score: number } | null = null;
-    let bestValue = 0.3;
-    for (let y = 0; y < h; y += step) {
-      for (let x = 0; x < w; x += step) {
-        const d = goal ? Math.hypot(x - goal.x, y - goal.y) / goal.reach : 0;
-        if (d > 1) continue;
-        const inner = square(x, y, r * 0.7);
-        const score = inner.total / inner.area;
-        if (score < 0.4) continue;
-        // A ball ends where it ends: something bigger in the same colour (a shirt, a wall) is not it.
-        const outer = square(x, y, r * 1.7);
-        const ring = (outer.total - inner.total) / Math.max(1, outer.area - inner.area);
-        const value = score - ring - 0.15 * d;
-        if (value > bestValue) {
-          bestValue = value;
-          best = { x, y, score: Math.min(1, score - ring * 0.5) };
-        }
-      }
-    }
-    if (!best) return null;
-    // Centre of mass, for better than whole-pixel accuracy. Smooth positions make touches stand out.
-    let cx = best.x;
-    let cy = best.y;
-    for (let pass = 0; pass < 2; pass++) {
-      let sx = 0;
-      let sy = 0;
-      let n = 0;
-      const reach = r * 1.3;
-      for (let y = Math.max(0, Math.ceil(cy - reach)); y <= Math.min(h - 1, cy + reach); y++) {
-        for (let x = Math.max(0, Math.ceil(cx - reach)); x <= Math.min(w - 1, cx + reach); x++) {
-          if (Math.hypot(x - cx, y - cy) > reach) continue;
-          const v = like[y * w + x];
-          if (v < 0.5) continue;
-          sx += x * v;
-          sy += y * v;
-          n += v;
-        }
-      }
-      if (n === 0) return null;
-      cx = sx / n;
-      cy = sy / n;
-    }
-    return { x: cx + ox, y: cy + oy, score: best.score };
+    return n ? total / n : 0;
   }
 
   /** Learn a ball the player tapped on. Returns its radius in pixels, found by growing until the colour runs out. */
@@ -172,7 +237,7 @@ export class BallColor {
       const x = Math.round(cx + Math.cos((a / 12) * Math.PI) * r);
       const y = Math.round(cy + Math.sin((a / 12) * Math.PI) * r);
       if (x < 0 || y < 0 || x >= img.width || y >= img.height) continue;
-      total += this.likeness(bin(img.data, (y * img.width + x) * 4));
+      total += this.table[bin(img.data, (y * img.width + x) * 4)];
       n++;
     }
     return n ? total / n : 0;

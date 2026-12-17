@@ -96,6 +96,14 @@ const HIT_AIR = 1.6;
 const HIT_FLOOR = 0.9;
 /** Two touches can't be closer together than this. */
 const GAP_MS = 130;
+/** A path is judged by this much of the ball's flight on either side. */
+const SIDE_MS = 135;
+/** Hidden for longer than this, and too much can have happened to say anything about it. */
+const HIDDEN_MS = 450;
+/** A single position this far (metres) off both the path before and the path after is a mistake of the tracking. */
+const STRAY = 0.13;
+/** Two paths have to fit this many times better than one. */
+const WHOLE = 1.8;
 /** The ball must be this close to a body part (metres) to have been touched by it. */
 const REACH = 0.16;
 
@@ -136,12 +144,20 @@ function nearest(p: Point, part: Part): Point {
   return { x: part.a.x + dx * k, y: part.a.y + dy * k };
 }
 
-/** Best-fit speed through some samples, m/s, at their average time. */
-function speed(s: Sample[]): { x: number; y: number; t: number } {
+interface Path {
+  at: (t: number) => { x: number; y: number; vx: number; vy: number };
+  /** Typical distance between the samples and the path, metres. */
+  error: number;
+}
+
+/** Best path through some samples when nothing hits the ball: straight, bent by gravity `g`. */
+function pathThrough(s: Sample[], g: number): Path {
   const n = s.length;
   const mt = s.reduce((a, p) => a + p.t, 0) / n;
+  // Without the fall, what is left is a straight line.
+  const fall = (t: number) => (g * ((t - mt) / 1000) ** 2) / 2;
   const mx = s.reduce((a, p) => a + p.x, 0) / n;
-  const my = s.reduce((a, p) => a + p.y, 0) / n;
+  const my = s.reduce((a, p) => a + p.y - fall(p.t), 0) / n;
   let tt = 0;
   let tx = 0;
   let ty = 0;
@@ -149,15 +165,15 @@ function speed(s: Sample[]): { x: number; y: number; t: number } {
     const dt = (p.t - mt) / 1000;
     tt += dt * dt;
     tx += dt * (p.x - mx);
-    ty += dt * (p.y - my);
+    ty += dt * (p.y - fall(p.t) - my);
   }
-  return { x: tt ? tx / tt : 0, y: tt ? ty / tt : 0, t: mt };
-}
-
-interface Hit {
-  i: Sample;
-  size: number;
-  rolling: boolean;
+  const vx = tt ? tx / tt : 0;
+  const vy = tt ? ty / tt : 0;
+  const at = (t: number) => {
+    const dt = (t - mt) / 1000;
+    return { x: mx + vx * dt, y: my + vy * dt + fall(t), vx, vy: vy + g * dt };
+  };
+  return { at, error: Math.sqrt(s.reduce((m, p) => m + (at(p.t).x - p.x) ** 2 + (at(p.t).y - p.y) ** 2, 0) / n) };
 }
 
 /** When and where the ball was hit, and its speed (m/s) just before and after. */
@@ -165,6 +181,11 @@ interface Contact extends Point {
   t: number;
   before: Point;
   after: Point;
+  /** How sudden the change of speed is. 1 and more counts as being hit. */
+  size: number;
+  /** How badly the two paths fit the samples and each other, metres. */
+  error: number;
+  near: Sample;
 }
 
 export class TouchDetector {
@@ -174,8 +195,8 @@ export class TouchDetector {
   streak = 0;
   private oneFoot: { side: Side | null; n: number } = { side: null, n: 0 };
   private samples: Sample[] = [];
-  private hits: Hit[] = [];
-  private scoredTo = -Infinity;
+  /** Everything up to here has been judged. */
+  private doneTo = -Infinity;
   private lastHitAt = -Infinity;
   /** Kept apart from the ball, which is often hidden at the very moment it is touched. */
   private bodies: { t: number; parts: Part[] }[] = [];
@@ -227,6 +248,8 @@ export class TouchDetector {
 
   /** Even at the top of its flight a free ball drops 11 cm in 0.3 s, so one that hangs still is in someone's hands. */
   private held(t: number): boolean {
+    // Little taps a few centimetres high aren't holding it.
+    if (t - this.lastHitAt < 550) return false;
     const recent = this.samples.filter((p) => t - p.t <= 320);
     if (recent.length < 5 || t - recent[0].t < 280) return false;
     const ys = recent.map((p) => p.y);
@@ -251,100 +274,119 @@ export class TouchDetector {
   }
 
   private settle(now: number): Touch[] {
-    // Measure how sharply the path bends at every sample that has enough of its future known.
+    this.dropStrays();
     const s = this.samples;
-    for (let i = 0; i < s.length; i++) {
-      if (s[i].t <= this.scoredTo) continue;
-      const newest = s[s.length - 1];
-      if (newest.t - s[i].t < 100 && now - s[i].t < 260) break;
-      this.scoredTo = s[i].t;
-      const side = (step: 1 | -1) => {
-        const out = [s[i]];
-        for (let j = i + step; j >= 0 && j < s.length; j += step) {
-          const gap = Math.abs(s[j].t - s[i].t);
-          if (gap > 200 || (out.length >= 3 && gap > 85)) break;
-          out.push(s[j]);
-        }
-        return out;
-      };
-      const a = side(-1);
-      const b = side(1);
-      if (a.length < 2 || b.length < 2) continue;
-      const before = speed(a);
-      const after = speed(b);
-      const low = (x: Sample[]) => x.every((p) => (this.height(p) ?? 1) < 0.06);
-      const rolling = low(a) && low(b);
-      const g = rolling ? 0 : (GRAVITY * (after.t - before.t)) / 1000;
-      const size = Math.hypot(after.x - before.x, after.y - before.y - g) / (rolling ? HIT_FLOOR : HIT_AIR);
-      if (size >= 1) this.hits.push({ i: s[i], size, rolling });
-    }
-
-    // Keep the sharpest point of each bend.
     const found: Touch[] = [];
-    while (this.hits.length && (this.scoredTo - this.hits[0].i.t >= 90 || now - this.hits[0].i.t > 420)) {
-      const group = this.hits.filter((h) => h.i.t - this.hits[0].i.t <= 90);
-      const best = group.reduce((m, h) => (h.size > m.size ? h : m));
-      if (best !== group[0] && this.scoredTo - best.i.t < 90 && now - best.i.t <= 420) {
-        // Still rising: drop the earlier, weaker ones and wait for the peak.
-        this.hits = this.hits.filter((h) => h.i.t >= best.i.t);
-        break;
+    let k = 1;
+    while (k < s.length) {
+      if (s[k].t <= this.doneTo || s[k - 1].t <= this.lastHitAt) {
+        k++;
+        continue;
       }
-      this.hits = this.hits.filter((h) => h.i.t > best.i.t + 90);
-      const contact = this.contact(best);
+      if (!this.ready(k, now)) break;
+      const first = this.contact(k);
+      if (!first || first.size < 1) {
+        this.doneTo = s[k].t;
+        k++;
+        continue;
+      }
+      // The places next to the real one look like a bend too. The real one is where both sides fit best.
+      let best = first;
+      let last = k;
+      let waiting = false;
+      for (let j = k + 1; j < s.length && (s[j - 1].t - s[k - 1].t <= 110 || (j <= k + 2 && s[j - 1].t - s[k - 1].t <= 260)); j++) {
+        if (!this.ready(j, now)) {
+          waiting = true;
+          break;
+        }
+        const c = this.contact(j);
+        if (c && c.size >= 1 && c.error < best.error) {
+          best = c;
+          last = j;
+        }
+      }
+      if (waiting) break;
+      this.doneTo = s[last].t;
+      k = last + 1;
       // Both ends of a gap in the tracking can point at the same touch.
-      if (!contact || contact.t - this.lastHitAt < GAP_MS) continue;
-      this.lastHitAt = contact.t;
-      const touch = this.explain(contact, best.i);
+      if (best.t - this.lastHitAt < GAP_MS) continue;
+      this.lastHitAt = best.t;
+      const touch = this.explain(best);
       if (touch) found.push(touch);
     }
     return found;
   }
 
-  /** The real contact falls between two frames: where the path before and the path after meet. */
-  private contact(hit: Hit): Contact | null {
+  /** Whether enough is known of what the ball did from sample k on. */
+  private ready(k: number, now: number): boolean {
     const s = this.samples;
-    const k = s.indexOf(hit.i);
-    if (k < 0) return null;
-    const g = hit.rolling ? 0 : GRAVITY;
-    let best: (Contact & { error: number }) | null = null;
-    // The first frame after the hit is this one or one of its neighbours.
-    for (const cut of [k - 1, k, k + 1, k + 2]) {
-      const a = s.slice(Math.max(0, cut - 3), cut).filter((p) => hit.i.t - p.t < 220);
-      const b = s.slice(cut, cut + 3).filter((p) => p.t - hit.i.t < 220);
-      if (a.length < 2 || b.length < 2) continue;
-      const path = (pts: Sample[]) => {
-        const v = speed(pts);
-        const x = pts.reduce((n, p) => n + p.x, 0) / pts.length;
-        const y = pts.reduce((n, p) => n + p.y, 0) / pts.length;
-        const sq = pts.reduce((n, p) => n + ((p.t - v.t) / 1000) ** 2, 0) / pts.length;
-        const at = (t: number) => {
-          const dt = (t - v.t) / 1000;
-          return { x: x + v.x * dt, y: y + v.y * dt + (g * (dt * dt - sq)) / 2, vx: v.x, vy: v.y + g * dt };
-        };
-        const error = pts.reduce((n, p) => n + Math.hypot(at(p.t).x - p.x, at(p.t).y - p.y), 0);
-        return { at, error };
+    return s[s.length - 1].t - s[k].t >= 95 || now - s[k].t > 260;
+  }
+
+  /** Takes out single positions that fit neither the path before them nor the one after. Those are never the ball. */
+  private dropStrays() {
+    const s = this.samples;
+    for (let i = Math.max(2, s.length - 4); i < s.length - 2; i++) {
+      if (s[i].t <= this.doneTo || s[i + 2].t - s[i - 2].t > 320) continue;
+      const off = (side: Sample[]) => {
+        const p = pathThrough(side, side.every((q) => (this.height(q) ?? 1) < 0.06) ? 0 : GRAVITY).at(s[i].t);
+        return Math.hypot(p.x - s[i].x, p.y - s[i].y);
       };
-      const before = path(a);
-      const after = path(b);
-      const from = a[a.length - 1].t;
-      const to = b[0].t;
-      for (let i = 0; i <= 10; i++) {
-        const t = from + ((to - from) * i) / 10;
-        const p = before.at(t);
-        const q = after.at(t);
-        const error = before.error + after.error + Math.hypot(p.x - q.x, p.y - q.y);
-        if (!best || error < best.error) best = { t, x: (p.x + q.x) / 2, y: (p.y + q.y) / 2, before: { x: p.vx, y: p.vy }, after: { x: q.vx, y: q.vy }, error };
-      }
+      if (off([s[i - 2], s[i - 1]]) > STRAY && off([s[i + 1], s[i + 2]]) > STRAY) s.splice(i--, 1);
+    }
+  }
+
+  /** What happened between sample k - 1 and sample k, going by the path before and the path after: they meet where the ball was hit. */
+  private contact(k: number): Contact | null {
+    const s = this.samples;
+    const from = s[k - 1].t;
+    const to = s[k].t;
+    if (to - from > HIDDEN_MS) return null;
+    // Nothing from before the last touch: that was another path.
+    const a = s.slice(0, k).filter((p) => from - p.t <= SIDE_MS && p.t > this.lastHitAt);
+    const b = s.slice(k).filter((p) => p.t - to <= SIDE_MS);
+    if (a.length < 2 || b.length < 2) return null;
+    const low = (x: Sample[]) => x.every((p) => (this.height(p) ?? 1) < 0.06);
+    const rolling = low(a) && low(b);
+    const g = rolling ? 0 : GRAVITY;
+    const before = pathThrough(a, g);
+    const after = pathThrough(b, g);
+    // If one path without a hit explains it all nearly as well, there was none: flying, rolling or in someone's hands.
+    const all = [...a, ...b];
+    const loose = Math.sqrt((before.error ** 2 * a.length + after.error ** 2 * b.length) / Math.max(1, all.length - 4));
+    const whole = Math.min(...[0, GRAVITY].map((pull) => pathThrough(all, pull).error)) * Math.sqrt(all.length / (all.length - 2));
+    if (whole < Math.max(0.012, loose * WHOLE)) return null;
+    // Two points always fit perfectly, which proves nothing.
+    const thin = (a.length < 3 ? 0.03 : 0) + (b.length < 3 ? 0.03 : 0);
+    let best: Contact | null = null;
+    const steps = Math.max(10, Math.round((to - from) / 8));
+    for (let i = 0; i <= steps; i++) {
+      const t = from + ((to - from) * i) / steps;
+      const p = before.at(t);
+      const q = after.at(t);
+      const error = before.error + after.error + thin + Math.hypot(p.x - q.x, p.y - q.y);
+      if (best && error >= best.error) continue;
+      best = {
+        t,
+        x: (p.x + q.x) / 2,
+        y: (p.y + q.y) / 2,
+        before: { x: p.vx, y: p.vy },
+        after: { x: q.vx, y: q.vy },
+        size: Math.hypot(q.vx - p.vx, q.vy - p.vy) / (rolling ? HIT_FLOOR : HIT_AIR),
+        error,
+        near: t - from < to - t ? s[k - 1] : s[k],
+      };
     }
     return best;
   }
 
-  private explain(hit: Contact, near: Sample): Touch | null {
-    const { before, after } = hit;
+  private explain(hit: Contact): Touch | null {
+    const { before, after, near } = hit;
     const at: Sample = { ...near, t: hit.t, x: hit.x, y: hit.y };
     const push = { x: after.x - before.x, y: after.y - before.y };
     const force = Math.hypot(push.x, push.y) || 1;
 
+    const low = (this.height(at) ?? 1) < 0.06;
     let best: { part: Part; cost: number; point: Point } | null = null;
     const body = this.bodies.reduce<(typeof this.bodies)[number] | null>((m, p) => (!m || Math.abs(p.t - at.t) < Math.abs(m.t - at.t) ? p : m), null);
     for (const part of body && Math.abs(body.t - at.t) < 250 ? body.parts : []) {
@@ -354,7 +396,9 @@ export class TouchDetector {
       if (gap > REACH) continue;
       // The ball leaves the way it was pushed, so the part should be on the other side of it.
       const along = d > 0.04 ? ((at.x - point.x) * push.x + (at.y - point.y) * push.y) / (d * force) : 0;
-      const cost = (gap > 0 ? gap : -0.3 * gap) + 0.07 * (1 - along);
+      // Along the floor it is the foot, even where the shin is just as near.
+      const unlikely = low && part.area !== 'foot' && part.area !== 'hand' ? 0.06 : 0;
+      const cost = (gap > 0 ? gap : -0.3 * gap) + 0.07 * (1 - along) + unlikely;
       if (!best || cost < best.cost) best = { part, cost, point };
     }
 
