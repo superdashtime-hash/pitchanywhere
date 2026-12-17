@@ -124,11 +124,13 @@ export function film(stream: MediaStream, take: Take, { video, id = uid('video')
       since = null;
       rec.requestData();
       rec.pause();
+      onState(false, null);
     },
     resume: () => {
       if (rec.state !== 'paused') return;
       since = performance.now();
       rec.resume();
+      onState(true, null);
     },
     stood: () => {
       info.standUntil = now();
