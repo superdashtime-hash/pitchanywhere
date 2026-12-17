@@ -3,12 +3,16 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
+import { CAMERA_EXERCISES } from '@/data/cameraExercises';
+import { DRILLS } from '@/data/drills';
 import { BallTracker, metreInPicture } from '@/lib/ball/tracker';
 import { ADULT, bodyShape, fitLengths, J, toFeet, typicalLengths, validBody } from '@/lib/form/body';
 import { buildClip, joint, jumpHeights, mergedLegs, untangle, type RawFrame, type Vec } from '@/lib/form/clip';
 import { Body, critique, flights } from '@/lib/form/critique';
 import { drawBody, makeScene, MeshBuilder, STRIDE } from '@/lib/form/mesh';
+import { FILMS, filmKind, FORM_ISSUES } from '@/lib/form/moves';
 import { pack, unpack } from '@/lib/form/pack';
+import { trackingFor } from '@/lib/pose/workout';
 import { L, type Landmark, type PoseFrame } from '@/lib/pose/geometry';
 import { setPlayerHeight } from '@/lib/pose/player';
 import { PoseStabilizer } from '@/lib/pose/stabilizer';
@@ -337,8 +341,110 @@ test('running: step rate, knee lift and a lazy leg', () => {
   assert.ok(ids(critique(build(film(7, run(38), { turn: 60 })), { move: 'run' })).includes('f-even-knees'));
 });
 
+/** A workout video: no standing still first. */
+const live = (secs: number, f: (t: number) => Pose, opts: Parameters<typeof film>[2] = {}) => buildClip(film(secs, f, opts).filter((x) => x.t > STAND), { aspect: ASPECT, body: tall })!;
+
+test('workout video: a leaning phone is straightened out from moments of standing up', () => {
+  const tilt = 12 * RAD;
+  const f = (t: number): Pose => (t % 3000 < 1200 ? {} : squats(100)(t));
+  const lean = (c: ReturnType<typeof live>) => Math.abs(new Body(c).lean(8).forward);
+  const tilted = film(6, f, { turn: 60 }).filter((x) => x.t > STAND).map((x) => ({ ...x, world: x.world!.map((l) => ({ ...l, y: l.y * Math.cos(tilt) - l.z * Math.sin(tilt), z: l.y * Math.sin(tilt) + l.z * Math.cos(tilt) })) }));
+  assert.ok(lean(buildClip(tilted, { aspect: ASPECT, body: tall })!) < 5);
+});
+
+test('quick feet: counts taps and spots stiff knees and slow feet', () => {
+  const taps = (rate: number, soft: number) => (t: number): Pose => {
+    const s = Math.sin((t / 1000) * Math.PI * rate);
+    return { hipL: soft / 2 + 18 * Math.max(0, s), kneeL: soft + 30 * Math.max(0, s), hipR: soft / 2 + 18 * Math.max(0, -s), kneeR: soft + 30 * Math.max(0, -s), elbow: 80, lean: 8 };
+  };
+  const good = critique(live(8, taps(3.4, 28)), { move: 'quick' });
+  assert.ok(Math.abs(good.reps - 27) <= 2, `taps ${good.reps}`);
+  assert.ok(good.score >= 85, `${good.score} ${ids(good)}`);
+  const bad = ids(critique(live(8, taps(1.4, 3)), { move: 'quick' }));
+  assert.ok(bad.includes('f-tempo') && bad.includes('f-soft-knees'), bad.join());
+});
+
+test('skater hops: counts landings and tells deep ones from stiff ones', () => {
+  const hop = (deep: number) => (t: number): Pose => {
+    const p = (t % 2400) / 1200; // 0..1 out to the left, 1..2 back to the right
+    const q = p % 1;
+    const go = q < 0.35 ? (1 - Math.cos((q / 0.35) * Math.PI)) / 2 : 1;
+    const x = p < 1 ? -0.4 + 0.8 * go : 0.4 - 0.8 * go;
+    const land = q < 0.3 ? 0.3 : q < 0.55 ? (q - 0.3) / 0.25 : q < 0.8 ? 1 : 1 - (q - 0.8) / 0.2;
+    const on = deep * Math.max(0.2, land);
+    const down = { hip: on / 2, knee: on };
+    const up = { hip: on / 2 + 5, knee: on + 50 };
+    const l = p < 1 ? down : up;
+    const r = p < 1 ? up : down;
+    return { x, hipL: l.hip, kneeL: l.knee, hipR: r.hip, kneeR: r.knee, lean: 10 };
+  };
+  const good = critique(live(12, hop(60)), { move: 'skater' });
+  assert.ok(good.reps >= 7 && good.reps <= 10, `hops ${good.reps}`);
+  assert.ok(!ids(good).includes('f-hop-land') && !ids(good).includes('f-hop-still'), `${ids(good)} ${good.findings.map((f) => f.value)}`);
+  assert.ok(ids(critique(live(12, hop(10)), { move: 'skater' })).includes('f-hop-land'));
+});
+
+test('defending stance: low is good, tall is not', () => {
+  const low = (k: number) => (t: number): Pose => ({ x: 0.4 * Math.sin(t / 900), kneeL: k, kneeR: k, hipL: k * 0.6, hipR: k * 0.6, lean: 20 });
+  assert.ok(!ids(critique(live(8, low(60)), { move: 'stance' })).includes('f-stance-low'));
+  const tallOne = ids(critique(live(8, low(22)), { move: 'stance' }));
+  assert.ok(tallOne.includes('f-stance-low') && tallOne.includes('f-stance-wide'), tallOne.join()); // Feet only hip-wide here.
+});
+
+test('balance: times the hold, names the leg and sees swaying', () => {
+  const hold = (sway: number) => (t: number): Pose => ({ kneeL: 70, hipL: 50, kneeR: 8, hipR: 4, lean: sway * Math.sin(t / 300) });
+  const still = critique(live(8, hold(0)), { move: 'balance' });
+  assert.match(still.facts[0].value, /on your right leg/);
+  assert.ok(parseFloat(still.facts[0].value) > 7, still.facts[0].value);
+  assert.ok(!ids(still).includes('f-sway'), `${still.findings.map((f) => f.value)}`);
+  assert.ok(ids(critique(live(8, hold(22)), { move: 'balance' })).includes('f-sway'));
+});
+
+test('plank: a straight line is good, sagging is not', () => {
+  // Someone standing side-on, tipped over until they are nearly level.
+  const tip = (bend: number) => {
+    const a = 78 * RAD;
+    const raw = film(6, () => ({ hipL: bend, hipR: bend, lean: 0 }), { turn: 90 }).filter((x) => x.t > STAND);
+    return buildClip(raw.map((f) => {
+      const ankle = f.image![27];
+      const turn = (x: number, y: number) => [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)];
+      return {
+        ...f,
+        image: f.image!.map((l) => { const [x, y] = turn((l.x - ankle.x) * ASPECT, l.y - ankle.y); return { ...l, x: 0.2 + x / ASPECT, y: 0.85 + y }; }),
+        world: f.world!.map((l) => { const [x, y] = turn(l.x, l.y); return { ...l, x, y }; }),
+      };
+    }), { aspect: ASPECT, body: tall })!;
+  };
+  const good = critique(tip(0), { move: 'plank' });
+  assert.ok(good.findings.length > 0 && !ids(good).includes('f-body-line'), `${good.notes} ${good.findings.map((f) => f.value)}`);
+  const one = critique(tip(35), { move: 'plank' }).findings.find((f) => f.id === 'f-body-line')!;
+  const two = critique(tip(-35), { move: 'plank' }).findings.find((f) => f.id === 'f-body-line')!;
+  assert.deepEqual([one.kind, two.kind], ['fix', 'fix']);
+  assert.notEqual(one.title, two.title);
+});
+
+test('any other drill: says how you carry yourself', () => {
+  const walk = (k: number, lean: number) => (t: number): Pose => {
+    const s = Math.sin(t / 160);
+    return { hipL: k / 2 + 25 * Math.max(0, s), kneeL: k + 40 * Math.max(0, s), hipR: k / 2 + 25 * Math.max(0, -s), kneeR: k + 40 * Math.max(0, -s), lean };
+  };
+  assert.deepEqual(ids(critique(live(8, walk(25, 10)), { move: 'free' })), []);
+  assert.ok(ids(critique(live(8, walk(25, 65), { turn: 60 }), { move: 'free' })).includes('f-posture'));
+});
+
+test('every camera exercise and drill has a 3D critique and a name for each fix', () => {
+  for (const e of CAMERA_EXERCISES) assert.ok(FILMS[filmKind(e.id)], e.id);
+  for (const d of DRILLS) assert.ok(FILMS[filmKind(trackingFor(d.id).kind, d.id)], d.id);
+  assert.equal(filmKind('squats', 'split-lunges'), 'free');
+  for (const file of ['critique', 'drills']) {
+    const source = readFileSync(new URL(`../lib/form/${file}.ts`, import.meta.url), 'utf8');
+    for (const [, id] of source.matchAll(/id: '(f-[a-z-]+)'/g)) assert.ok(FORM_ISSUES[id], id);
+    for (const [, id] of source.matchAll(/drillId: '([a-z-]+)'/g)) assert.ok(DRILLS.some((d) => d.id === id), id);
+  }
+});
+
 test('no movement gives advice on filming, not a score', () => {
-  for (const move of ['strike', 'jump', 'squat', 'run', 'juggle'] as const) {
+  for (const move of ['strike', 'jump', 'squat', 'run', 'juggle', 'quick', 'skater', 'stance', 'balance', 'plank', 'free'] as const) {
     const r = critique(build(film(4, () => ({}))), { move });
     assert.equal(r.findings.length, 0, move);
     assert.equal(r.notes.length, 1);

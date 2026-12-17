@@ -72,7 +72,7 @@ function CastSheet({ onClose }: { onClose: () => void }) {
             <View className="flex-row items-center justify-between gap-3">
               <View className="flex-1">
                 <Text className="text-sm font-bold text-white">Show my camera on the TV</Text>
-                <Text className="text-xs leading-4 text-ink-soft">The picture goes straight from your phone to the TV, normally over your own Wi-Fi. It’s never saved.</Text>
+                <Text className="text-xs leading-4 text-ink-soft">The picture goes straight from your phone to the TV, normally over your own Wi-Fi. The TV never saves it.</Text>
               </View>
               <Switch
                 accessibilityLabel="Show my camera on the TV"

@@ -16,15 +16,16 @@ export function LiveCamera(props: LiveCameraProps) {
   const latest = useRef(props);
   latest.current = props;
   const { kind, setKey, active, tv } = props;
+  const save = JSON.stringify(props.save);
   const camera = useCameraSettings();
   const options = useRef(camera);
   options.current = camera;
 
   const send = () => {
     const p = latest.current;
-    web.current?.injectJavaScript(`window.__pitchCam && window.__pitchCam(${JSON.stringify({ kind: p.kind, setKey: p.setKey, active: p.active, tv: Boolean(p.tv), relay: Boolean(p.tv?.relay), video: Boolean(p.tv?.video), camera: options.current, height: playerHeight() })}); true;`);
+    web.current?.injectJavaScript(`window.__pitchCam && window.__pitchCam(${JSON.stringify({ kind: p.kind, setKey: p.setKey, active: p.active, save: p.save, tv: Boolean(p.tv), relay: Boolean(p.tv?.relay), video: Boolean(p.tv?.video), camera: options.current, height: playerHeight() })}); true;`);
   };
-  useEffect(send, [kind, setKey, active, tv, camera]);
+  useEffect(send, [kind, setKey, active, tv, camera, save]);
   // The picture is in the WebView but the link to the TV is out here, so pass its messages on.
   useEffect(() => tv?.listen((signal) => web.current?.injectJavaScript(`window.__pitchTv && window.__pitchTv(${JSON.stringify(signal)}); true;`)), [tv]);
   useEffect(() => {

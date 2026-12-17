@@ -2,9 +2,12 @@ import type { CameraExercise } from '@/data/cameraExercises';
 import type { CameraLink, CameraSignal } from '@/lib/cast/camera';
 import type { AnalyzerSummary, FrameResult } from '@/lib/pose/analyzers';
 import type { TrackKind } from '@/lib/pose/workout';
+import type { Take } from '@/lib/video/library';
 
 export interface PoseCoachProps {
   exercise: CameraExercise;
+  /** Save a video of it. Only set when the player said yes to that. */
+  save: Take | null;
   /** Called once when the timed set ends (or the user stops early). */
   onFinish: (summary: AnalyzerSummary, seconds: number) => void;
   onCancel: () => void;
@@ -27,6 +30,8 @@ export interface LiveCameraProps {
   onBall?: (ball: BallStatus) => void;
   /** Also shows the picture on this TV. */
   tv?: CameraLink | null;
+  /** Save a video of each set. Only set when the player said yes to that. */
+  save: Take | null;
 }
 
 /** off = this exercise doesn't follow a ball. */

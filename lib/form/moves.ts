@@ -1,5 +1,10 @@
-/** The movements that can be recorded in 3D. */
+import type { TrackKind } from '@/lib/pose/workout';
+
+/** The movements the 3D form coach records on purpose. */
 export type MoveId = 'strike' | 'juggle' | 'jump' | 'squat' | 'run';
+
+/** Everything a saved video can be judged as. The extra ones come from camera checks and workouts. */
+export type FilmKind = MoveId | 'quick' | 'skater' | 'stance' | 'balance' | 'plank' | 'free';
 
 export interface Move {
   id: MoveId;
@@ -89,6 +94,37 @@ export const MOVES: Move[] = [
 
 export const MOVE_MAP = Object.fromEntries(MOVES.map((m) => [m.id, m])) as Record<MoveId, Move>;
 
+/** How to name and count what was seen in each kind of video. */
+export const FILMS: Record<FilmKind, Pick<Move, 'name' | 'icon' | 'repLabel' | 'oneRep'>> = {
+  ...MOVE_MAP,
+  quick: { name: 'Quick feet', icon: 'footsteps', repLabel: 'taps', oneRep: 'tap' },
+  skater: { name: 'Side-to-side hops', icon: 'swap-horizontal', repLabel: 'hops', oneRep: 'hop' },
+  stance: { name: 'Defending stance', icon: 'shield', repLabel: 'changes of direction', oneRep: 'change of direction' },
+  balance: { name: 'Single-leg balance', icon: 'body', repLabel: 'holds', oneRep: 'hold' },
+  plank: { name: 'Plank', icon: 'remove', repLabel: 'holds', oneRep: 'hold' },
+  free: { name: 'Movement', icon: 'walk', repLabel: 'steps', oneRep: 'step' },
+};
+
+const TRACKED: Record<TrackKind, FilmKind> = {
+  'quick-feet': 'quick',
+  'high-knees': 'run',
+  'skater-hops': 'skater',
+  'jump-landing': 'jump',
+  'defensive-stance': 'stance',
+  squats: 'squat',
+  'single-leg-balance': 'balance',
+  plank: 'plank',
+  juggling: 'juggle',
+  touches: 'free',
+  movement: 'free',
+};
+
+/** Counted like these live, but too different to judge as them in 3D: lunges bend one leg at a time, catches stop the juggling. */
+const DIFFERENT = ['split-lunges', 'thigh-catch-juggle', 'chest-thigh-foot', 'walking-juggles'];
+
+/** How to judge a drill, test or check that the live camera follows as `kind`. */
+export const filmKind = (kind: TrackKind, drillId?: string): FilmKind => (drillId && DIFFERENT.includes(drillId) ? 'free' : TRACKED[kind]);
+
 /** Short names of what to fix, for lists of past checks. */
 export const FORM_ISSUES: Record<string, string> = {
   'f-speed': 'Leg speed',
@@ -115,6 +151,18 @@ export const FORM_ISSUES: Record<string, string> = {
   'f-side-lean': 'Upper body balance',
   'f-weak-share': 'Weaker foot',
   'f-drift': 'Staying on the spot',
+  'f-tempo': 'Quicker feet',
+  'f-soft-knees': 'Soft knees',
+  'f-posture': 'Posture',
+  'f-hop-width': 'Wider hops',
+  'f-hop-land': 'Soft landing',
+  'f-hop-still': 'Steady landing',
+  'f-stance-low': 'Staying low',
+  'f-stance-wide': 'Feet width',
+  'f-hips-level': 'Level hips',
+  'f-sway': 'Swaying',
+  'f-body-line': 'Straight body line',
+  'f-head-line': 'Head in line',
 };
 
 /** How 3D recordings are listed among the other form checks. */

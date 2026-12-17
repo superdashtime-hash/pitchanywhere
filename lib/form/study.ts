@@ -1,6 +1,6 @@
 /**
  * Web only: goes through a recording picture by picture after it was made. Without the hurry of a live camera
- * there is time for the most accurate model, and no moment is skipped. The pictures only ever exist in memory.
+ * there is time for the most accurate model, and no moment is skipped. These pictures only ever exist in memory.
  */
 import { BallFinder } from '@/lib/ball/finder';
 import type { RawFrame } from '@/lib/form/clip';

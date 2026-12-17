@@ -12,6 +12,8 @@ import { WorkoutCamera } from '@/components/camera/WorkoutCamera';
 import { Ionicons } from '@/components/Icon';
 import { PitchDiagram } from '@/components/PitchDiagram';
 import { Button, Card, DifficultyBadge, Header, Pill, Screen, formatSeconds, type IconName } from '@/components/ui';
+import { useSaveQuestion } from '@/components/video/SaveQuestion';
+import { VideoCard } from '@/components/video/VideoCard';
 import { COLORS, skillMeta } from '@/constants/options';
 import { CAMERA_MAP, ISSUE_ADVICE } from '@/data/cameraExercises';
 import { DRILL_MAP } from '@/data/drills';
@@ -19,6 +21,7 @@ import { TIERS } from '@/data/skillTree';
 import { useAppState } from '@/hooks/useAppState';
 import { takeCameraStart, useStartWorkout } from '@/hooks/useStartWorkout';
 import { useCastView } from '@/hooks/useCast';
+import { useVideoConsent } from '@/hooks/useVideoConsent';
 import { useWorkout, type Phase, type WorkoutSnapshot } from '@/hooks/useWorkout';
 import { workoutView } from '@/lib/cast/workout';
 import { unlockAudio } from '@/lib/feedback';
@@ -71,6 +74,7 @@ function KeepAwake() {
 export default function Train() {
   const { activePlan, clearPlan, logSession, logFormCheck, trainer, progress, settings, setSettings, setup, setSetup } = useAppState();
   const startWorkout = useStartWorkout();
+  const consent = useVideoConsent();
   const [summary, setSummary] = useState<Summary | null>(null);
   const [rated, setRated] = useState<string | null>(null);
   const [showDiagram, setShowDiagram] = useState(false);
@@ -81,6 +85,10 @@ export default function Train() {
   const cameraSession = useRef(0);
   const cameraSets = useRef(new Map<string, { blockIdx: number; summary: AnalyzerSummary }>());
   useEffect(() => cameraSets.current.clear(), [activePlan]);
+  const { ask, sheet } = useSaveQuestion();
+  /** The videos of this workout, once the camera was used in it. */
+  const [film, setFilm] = useState<string | null>(null);
+  useEffect(() => setFilm(null), [activePlan]);
 
   const onFinish = useCallback(
     (s: WorkoutSnapshot) => {
@@ -154,14 +162,17 @@ export default function Train() {
   useEffect(() => stopVoice, []);
 
   const openCamera = () => {
-    unlockAudio();
-    enterFullscreen();
-    if (!settings.camera) setSettings({ camera: true });
     // Hold the timer while the camera starts; it carries on by itself.
     if (state.running) w.pause();
-    cameraSession.current += 1;
-    setOnCamera(null);
-    setCamera(true);
+    ask(() => {
+      unlockAudio();
+      enterFullscreen();
+      if (!settings.camera) setSettings({ camera: true });
+      cameraSession.current += 1;
+      setFilm((was) => was ?? uid('film'));
+      setOnCamera(null);
+      setCamera(true);
+    });
   };
   const open = useRef(openCamera);
   open.current = openCamera;
@@ -287,6 +298,8 @@ export default function Train() {
               )}
             </Card>
 
+            {film && <VideoCard group={film} />}
+
             {summary.forms.length > 0 && (
               <Card className="gap-3">
                 <Text className="text-base font-bold text-white">Your form on camera</Text>
@@ -363,6 +376,7 @@ export default function Train() {
           variant="secondary"
           onPress={() => {
             setSummary(null);
+            setFilm(null);
             w.restart();
             if (settings.camera) openCamera();
           }}
@@ -387,6 +401,7 @@ export default function Train() {
         w={w}
         plan={activePlan}
         session={cameraSession.current}
+        film={film ?? 'workout'}
         onLive={setOnCamera}
         onNoCamera={() => setSettings({ camera: false })}
         onSummary={(blockIdx, key, result) => cameraSets.current.set(key, { blockIdx, summary: result })}
@@ -403,6 +418,7 @@ export default function Train() {
 
   return (
     <Screen>
+      {sheet}
       {state.running && <KeepAwake />}
       <View className="flex-row items-start justify-between gap-2">
         <View className="flex-1">
@@ -490,7 +506,7 @@ export default function Train() {
         <View className="gap-2">
           <Button label="Start" icon="videocam" onPress={openCamera} />
           <Text className="text-center text-xs leading-4 text-ink-soft">
-            Prop your phone 2–3 m away, facing you. {counted > 0 ? `The camera counts your reps in ${counted} of ${activePlan.blocks.length} drill${activePlan.blocks.length === 1 ? '' : 's'}. ` : ''}{activePlan.blocks.some((b) => followsBall(trackingFor(b.drillId).kind)) ? 'It also follows the ball and maps your touches. ' : ''}{counted < activePlan.blocks.length ? 'Add other reps yourself during the rests. ' : ''}Video is never saved.
+            Prop your phone 2–3 m away, facing you. {counted > 0 ? `The camera counts your reps in ${counted} of ${activePlan.blocks.length} drill${activePlan.blocks.length === 1 ? '' : 's'}. ` : ''}{activePlan.blocks.some((b) => followsBall(trackingFor(b.drillId).kind)) ? 'It also follows the ball and maps your touches. ' : ''}{counted < activePlan.blocks.length ? 'Add other reps yourself during the rests. ' : ''}{consent?.answer === 'yes' ? 'Each set is saved as a video on this device, for 3D.' : 'Video is only saved if you say yes to that.'}
           </Text>
           <Button label="Camera settings" icon="settings-outline" variant="ghost" onPress={() => setCameraOptions(true)} />
           {cameraOptions && <CameraSettingsSheet onClose={() => setCameraOptions(false)} />}

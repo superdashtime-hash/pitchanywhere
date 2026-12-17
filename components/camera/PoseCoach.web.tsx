@@ -3,6 +3,7 @@ import { Pressable, Text, useWindowDimensions, View } from 'react-native';
 
 import { Ionicons } from '@/components/Icon';
 import { Button } from '@/components/ui';
+import { SavingMark, type SavingState } from '@/components/video/SavingMark';
 import { COLORS } from '@/constants/options';
 import { useCameraSettings, useCameraZoom } from '@/hooks/useCameraSettings';
 import { useCast, useCastView } from '@/hooks/useCast';
@@ -14,6 +15,7 @@ import { createAnalyzer, type FrameResult } from '@/lib/pose/analyzers';
 import { cameraFit } from '@/lib/pose/geometry';
 import { PoseStabilizer } from '@/lib/pose/stabilizer';
 import { cameraErrorText, drawSkeleton, newPictures, openTracker, playerReader } from '@/lib/pose/tracker';
+import { film, type Filming } from '@/lib/video/recorder';
 import { say } from '@/lib/voice';
 
 import { CameraSettingsButton } from './CameraSettings';
@@ -24,7 +26,7 @@ const COUNTDOWN_MS = 5000;
 /** Height of the button row under the picture. */
 const CONTROLS_H = 68;
 
-export function PoseCoach({ exercise, onFinish, onCancel }: PoseCoachProps) {
+export function PoseCoach({ exercise, save, onFinish, onCancel }: PoseCoachProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [phase, setPhase] = useState<Phase>('loading');
@@ -44,6 +46,10 @@ export function PoseCoach({ exercise, onFinish, onCancel }: PoseCoachProps) {
   const look = useRef(options);
   look.current = options;
   useCameraZoom(open, options.zoom);
+  const [saving, setSaving] = useState<SavingState>({ saving: false, problem: null });
+  const keep = useRef(save);
+  keep.current = save;
+  const cancelRef = useRef(onCancel);
   /** While the camera settings are open the check waits, then starts over. */
   const adjusting = useRef(false);
   /** Milliseconds left of the countdown or the set, for the TV's clock. */
@@ -71,6 +77,7 @@ export function PoseCoach({ exercise, onFinish, onCancel }: PoseCoachProps) {
     let cancelled = false;
     let raf = 0;
     let stream: MediaStream | null = null;
+    let filming: Filming | null = null;
 
     (async () => {
       try {
@@ -95,15 +102,30 @@ export function PoseCoach({ exercise, onFinish, onCancel }: PoseCoachProps) {
         const fresh = newPictures(video);
         setPhase('countdown');
         setOpen(s);
+        // From the countdown on: standing tall shows the 3D model which way is up.
+        const roll = () => {
+          filming = keep.current && film(s, keep.current, { video, onState: (on, problem) => !cancelled && setSaving({ saving: on, problem }) });
+        };
+        roll();
 
         const finish = () => {
           if (finishedRef.current) return;
           finishedRef.current = true;
           cancelAnimationFrame(raf);
           const secs = liveStart ? Math.round((performance.now() - liveStart) / 1000) : 0;
-          onFinish(analyzer.summary(), secs);
+          const summary = analyzer.summary();
+          const filmed = filming;
+          filming = null;
+          // In the Android app this page closes right after, so the video has to be on disk first.
+          void Promise.race([filmed?.stop(), new Promise((r) => setTimeout(r, 1500))]).then(() => onFinish(summary, secs));
         };
         stopRef.current = finish;
+        cancelRef.current = () => {
+          const filmed = filming;
+          filming = null;
+          // In the Android app this page closes right after, so the video has to be gone first.
+          void Promise.race([filmed?.discard(), new Promise((r) => setTimeout(r, 1500))]).then(onCancel);
+        };
 
         const loop = () => {
           if (cancelled) return;
@@ -115,6 +137,8 @@ export function PoseCoach({ exercise, onFinish, onCancel }: PoseCoachProps) {
               analyzer = createAnalyzer(exercise.id, aspect);
               setPhase('countdown');
               setFrame(null);
+              void filming?.discard();
+              roll();
             }
           }
           const el = now - t0;
@@ -126,6 +150,7 @@ export function PoseCoach({ exercise, onFinish, onCancel }: PoseCoachProps) {
             if (el >= COUNTDOWN_MS) {
               if (!liveStart) {
                 liveStart = now;
+                filming?.stood();
                 setPhase('live');
                 feedbackCue('go');
                 say('Go!');
@@ -175,6 +200,8 @@ export function PoseCoach({ exercise, onFinish, onCancel }: PoseCoachProps) {
     return () => {
       cancelled = true;
       cancelAnimationFrame(raf);
+      // Cancelled halfway: that video isn't kept.
+      void filming?.discard();
       stream?.getTracks().forEach((t) => t.stop());
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -222,7 +249,7 @@ export function PoseCoach({ exercise, onFinish, onCancel }: PoseCoachProps) {
           <View className="absolute inset-0 items-center justify-center gap-2 bg-ink/80">
             <Ionicons name="hourglass-outline" size={28} color={COLORS.pitch} />
             <Text className="px-6 text-center text-sm text-white">Starting camera and loading the pose model (first time only)…</Text>
-            <Text className="px-6 text-center text-[11px] text-ink-soft">🔒 Video is analysed on this device and never saved. MediaPipe {MEDIAPIPE_VERSION}</Text>
+            <Text className="px-6 text-center text-[11px] text-ink-soft">🔒 Analysed on this device{save ? '. As you agreed, the video is saved here until you delete it' : ' and not saved'}. MediaPipe {MEDIAPIPE_VERSION}</Text>
           </View>
         )}
         {phase === 'countdown' && (
@@ -268,6 +295,7 @@ export function PoseCoach({ exercise, onFinish, onCancel }: PoseCoachProps) {
             )}
           </>
         )}
+        <SavingMark {...saving} />
         {phase !== 'loading' && (
           <CameraSettingsButton
             onOpen={() => {
@@ -281,7 +309,7 @@ export function PoseCoach({ exercise, onFinish, onCancel }: PoseCoachProps) {
       </View>
       <View className="p-2">
         <View className="flex-row gap-2">
-          <Button className="flex-1" label="Cancel" variant="secondary" onPress={onCancel} />
+          <Button className="flex-1" label="Cancel" variant="secondary" onPress={() => cancelRef.current()} />
           {phase === 'live' && <Button className="flex-1" label="Finish now" icon="stop" variant="secondary" onPress={() => stopRef.current()} />}
           {canFullscreen() && (
             <Pressable

@@ -6,8 +6,10 @@ import { Ionicons } from '@/components/Icon';
 import { Button } from '@/components/ui';
 import { COLORS } from '@/constants/options';
 import { setCameraSettings, useCameraSettings } from '@/hooks/useCameraSettings';
+import { setVideoConsent, useVideoConsent } from '@/hooks/useVideoConsent';
 import { WEB_APP_URL } from '@/lib/cast/url';
 import { readCameraSettings } from '@/lib/pose/cameraOptions';
+import { readConsent } from '@/lib/video/library';
 
 import type { EmbedResultMessage, PoseCoachProps } from './types';
 import { useCameraPermission } from './useCameraPermission';
@@ -17,18 +19,24 @@ import { useCameraPermission } from './useCameraPermission';
  * coach as the website, hosted in a WebView (the video is analysed on the device:
  * the page only downloads the model). The page posts its result back here.
  */
-export function PoseCoach({ exercise, onFinish, onCancel }: PoseCoachProps) {
+export function PoseCoach({ exercise, save, onFinish, onCancel }: PoseCoachProps) {
   const permission = useCameraPermission();
   const camera = useCameraSettings();
   // The page keeps its own copy once open; loading it again would restart the check.
   const [first] = useState(() => encodeURIComponent(JSON.stringify(camera)));
+  const consent = useVideoConsent();
+  // The page saves the video under this name, so the app can find it again.
+  const [saving] = useState(() => `&consent=${encodeURIComponent(JSON.stringify(consent))}${save ? `&group=${encodeURIComponent(save.group)}` : ''}`);
 
   const onMessage = (e: WebViewMessageEvent) => {
     try {
       const msg = JSON.parse(e.nativeEvent.data) as EmbedResultMessage;
       if (msg.type === 'pitchanywhere-form-check' && msg.exerciseId === exercise.id) onFinish(msg.summary, msg.seconds);
       else if ((msg as { type: string }).type === 'pitchanywhere-cancel') onCancel();
-      else if ((msg as { type: string }).type === 'pitchanywhere-camera') setCameraSettings(readCameraSettings((msg as unknown as { settings: unknown }).settings));
+      else if ((msg as { type: string }).type === 'pitchanywhere-consent') {
+        const c = readConsent((msg as unknown as { consent: unknown }).consent);
+        if (c) setVideoConsent(c.answer, c.who);
+      } else if ((msg as { type: string }).type === 'pitchanywhere-camera') setCameraSettings(readCameraSettings((msg as unknown as { settings: unknown }).settings));
     } catch {
       // Ignore unrelated messages.
     }
@@ -48,7 +56,7 @@ export function PoseCoach({ exercise, onFinish, onCancel }: PoseCoachProps) {
   return (
     <View className="flex-1">
       <WebView
-        source={{ uri: `${WEB_APP_URL}/camera/${exercise.id}?embed=1&camera=${first}` }}
+        source={{ uri: `${WEB_APP_URL}/camera/${exercise.id}?embed=1&camera=${first}${saving}` }}
         onMessage={onMessage}
         javaScriptEnabled
         domStorageEnabled

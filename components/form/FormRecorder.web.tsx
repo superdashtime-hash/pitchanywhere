@@ -5,6 +5,7 @@ import { CameraError, FullscreenButton } from '@/components/camera/parts';
 import { CameraSettingsButton } from '@/components/camera/CameraSettings';
 import { Ionicons } from '@/components/Icon';
 import { Button, ProgressBar } from '@/components/ui';
+import { SavingMark, type SavingState } from '@/components/video/SavingMark';
 import { COLORS } from '@/constants/options';
 import { useCameraSettings, useCameraZoom } from '@/hooks/useCameraSettings';
 import { useCast, useCastView } from '@/hooks/useCast';
@@ -18,6 +19,9 @@ import { bodyVisible, cameraFit, L, visibleSide } from '@/lib/pose/geometry';
 import { PoseStabilizer } from '@/lib/pose/stabilizer';
 import { cameraErrorText, drawSkeleton, newPictures, openTracker, playerReader } from '@/lib/pose/tracker';
 import { uid } from '@/lib/random';
+import { PICTURE } from '@/lib/video/build';
+import type { Take } from '@/lib/video/library';
+import { film, type Filming } from '@/lib/video/recorder';
 import { say } from '@/lib/voice';
 
 import type { FormRecorderProps } from './FormRecorder';
@@ -28,10 +32,8 @@ const FIND_MS = 900;
 /** Standing tall: measures the player and shows which way is up. */
 const STILL_MS = 2000;
 const READY_MS = 3000;
-/** Longest side of the pictures that are studied. The models shrink them further anyway. */
-const PICTURE = 800;
 
-/** Records one movement, studies every picture of it and hands back the 3D result. */
+/** Records one movement, saves the video, studies every picture of it and hands back the 3D result. Only opened after the player agreed to saving. */
 export function FormRecorder({ move, foot, body, experience, onDone, onCancel }: FormRecorderProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -42,6 +44,7 @@ export function FormRecorder({ move, foot, body, experience, onDone, onCancel }:
   const [seen, setSeen] = useState(false);
   const [aspect, setAspect] = useState(4 / 3);
   const [again, setAgain] = useState(0);
+  const [saving, setSaving] = useState<SavingState>({ saving: false, problem: null });
   const { width, height } = useWindowDimensions();
   const options = useCameraSettings();
   const look = useRef(options);
@@ -78,6 +81,7 @@ export function FormRecorder({ move, foot, body, experience, onDone, onCancel }:
     let raf = 0;
     let stream: MediaStream | null = null;
     let encoder: Encoder | null = null;
+    let filming: Filming | null = null;
 
     (async () => {
       try {
@@ -107,6 +111,8 @@ export function FormRecorder({ move, foot, body, experience, onDone, onCancel }:
         let shots: Shot[] = [];
         let pending = 0;
         let standUntil = 0;
+        /** The same moment on the video's own clock. */
+        let stood = 0;
         const fresh = newPictures(video);
         let clock = 0;
         let lastLook = 0;
@@ -118,6 +124,17 @@ export function FormRecorder({ move, foot, body, experience, onDone, onCancel }:
           setPhase(next);
         };
         go('find');
+
+        const roll = () => {
+          const id = uid('form');
+          const take: Take = { source: 'form', title: move.name, kind: move.id, foot, group: id, groupTitle: '3D form coach' };
+          filming = film(s, take, { video, id, onState: (on, problem) => !cancelled && setSaving({ saving: on, problem }) });
+        };
+        const cut = () => {
+          shots = [];
+          void filming?.discard();
+          filming = null;
+        };
 
         const keep = (t: number) => {
           // A busy phone skips a picture rather than falling further and further behind.
@@ -138,18 +155,29 @@ export function FormRecorder({ move, foot, body, experience, onDone, onCancel }:
           go('study');
           setShare(0);
           while (pending > 0 && !cancelled) await new Promise((r) => setTimeout(r, 20));
+          const filmed = filming;
+          filming = null;
+          const length = filmed?.now() ?? seconds * 1000;
+          await filmed?.stop();
+          const failed = () => {
+            void filmed?.discard();
+            go('empty');
+          };
           // The camera is no longer needed.
           stream?.getTracks().forEach((t) => t.stop());
           setOpen(null);
           const list = [...shots].sort((a, b) => a.t - b.t);
           shots = [];
-          if (list.length < 10) return go('empty');
+          if (list.length < 10) return failed();
           const { frames, aspect: shape } = await study(list, move.followsBall, (x) => !cancelled && setShare(x), () => cancelled);
           if (cancelled) return;
           const clip = buildClip(frames, { aspect: shape, body, standUntil });
-          if (!clip) return go('empty');
+          if (!clip) return failed();
           const report = critique(clip, { move: move.id, foot, experience });
-          done.current({ id: uid('form'), move: move.id, foot, at: Date.now(), clip, report }, seconds);
+          const id = filmed?.id ?? uid('form');
+          const now = Date.now();
+          const info = { source: 'form' as const, title: move.name, kind: move.id, foot, group: id, groupTitle: '3D form coach', id, at: now, ms: length, bytes: 0, type: '', standUntil: stood };
+          done.current({ id, kind: move.id, foot, at: now, clip, report }, info, seconds);
         };
         const end = () => {
           if (at !== 'go') return;
@@ -166,7 +194,7 @@ export function FormRecorder({ move, foot, body, experience, onDone, onCancel }:
           raf = requestAnimationFrame(loop);
           const now = performance.now();
           if (adjusting.current && at !== 'find') {
-            shots = [];
+            cut();
             go('find');
           }
           const t = fresh();
@@ -197,14 +225,17 @@ export function FormRecorder({ move, foot, body, experience, onDone, onCancel }:
             if (!inView || adjusting.current) since = now;
             else if (gone > FIND_MS) {
               go('still');
+              roll();
               say('Stand tall and keep still');
             }
           } else if (at === 'still') {
             if (!inView) {
-              shots = [];
+              cut();
               go('find');
             } else if (gone > STILL_MS) {
               standUntil = clock;
+              stood = filming?.now() ?? 0;
+              filming?.stood();
               go('ready');
               say(`Get ready. ${move.task}`);
             }
@@ -231,6 +262,8 @@ export function FormRecorder({ move, foot, body, experience, onDone, onCancel }:
       cancelled = true;
       cancelAnimationFrame(raf);
       encoder?.close();
+      // Cancelled halfway: that recording isn't kept.
+      void filming?.discard();
       stream?.getTracks().forEach((t) => t.stop());
     };
     // Another camera or picture size means opening it again.
@@ -275,7 +308,7 @@ export function FormRecorder({ move, foot, body, experience, onDone, onCancel }:
           <View className="absolute inset-0 items-center justify-center gap-2 bg-ink/80 px-6">
             <Ionicons name="hourglass-outline" size={28} color={COLORS.pitch} />
             <Text className="text-center text-base text-white">Starting the camera…</Text>
-            <Text className="text-center text-xs text-ink-soft">🔒 The pictures stay in this device’s memory and are thrown away once your 3D model is built. Only the movement is kept.</Text>
+            <Text className="text-center text-xs text-ink-soft">🔒 As you agreed, this recording is saved as a video on this device only. You can delete it any time.</Text>
           </View>
         )}
         {(phase === 'find' || phase === 'still' || phase === 'ready') && (
@@ -304,6 +337,7 @@ export function FormRecorder({ move, foot, body, experience, onDone, onCancel }:
             </View>
           </View>
         )}
+        {phase !== 'study' && <SavingMark {...saving} />}
         {phase === 'study' && (
           <View className="absolute inset-0 justify-center gap-3 bg-ink px-8">
             <Text className="text-center text-2xl font-black text-white">{headline}</Text>

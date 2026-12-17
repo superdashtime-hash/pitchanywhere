@@ -6,6 +6,8 @@ import { CameraRun, type RunResult, type RunStep } from '@/components/camera/Cam
 import { TestRunner } from '@/components/coach/SkillTests';
 import { Ionicons } from '@/components/Icon';
 import { Button, Card, Header, ProgressBar, Screen, SectionTitle } from '@/components/ui';
+import { useSaveQuestion } from '@/components/video/SaveQuestion';
+import { VideoCard } from '@/components/video/VideoCard';
 import { COLORS } from '@/constants/options';
 import { CAMERA_MAP, ISSUE_ADVICE } from '@/data/cameraExercises';
 import { DRILL_MAP } from '@/data/drills';
@@ -37,6 +39,9 @@ export default function FullAssessment() {
   const [problem, setProblem] = useState(false);
   // Camera results wait here until the ball skills are in, because saved checks never change.
   const pending = useRef<FormCheckLog[]>([]);
+  const { ask, sheet } = useSaveQuestion();
+  /** The videos of the latest run on this page. */
+  const [film, setFilm] = useState<string | null>(null);
 
   const save = (skills: SkillScore[]) => {
     const logs = pending.current;
@@ -52,12 +57,14 @@ export default function FullAssessment() {
   const reports = assessmentReports(progress.formChecks);
   const last = reports[reports.length - 1];
 
-  const begin = () => {
-    unlockAudio();
-    enterFullscreen();
-    setProblem(false);
-    setStage('camera');
-  };
+  const begin = () =>
+    ask(() => {
+      unlockAudio();
+      enterFullscreen();
+      setProblem(false);
+      setFilm(uid('film'));
+      setStage('camera');
+    });
 
   const onCameraDone = (results: RunResult[]) => {
     const assessmentId = uid('assess');
@@ -99,7 +106,7 @@ export default function FullAssessment() {
     return (
       <Screen>
         <Stack.Screen options={options} />
-        <TestRunner tests={tests} previous={new Map((last?.skills ?? []).map((s) => [s.testId, s.value]))} onDone={finish} onCancel={() => finish([])} />
+        <TestRunner tests={tests} film={film ? { group: film, groupTitle: 'Full assessment' } : undefined} previous={new Map((last?.skills ?? []).map((s) => [s.testId, s.value]))} onDone={finish} onCancel={() => finish([])} />
       </Screen>
     );
   }
@@ -107,7 +114,9 @@ export default function FullAssessment() {
   return (
     <Screen>
       <Stack.Screen options={options} />
-      {stage === 'camera' && <CameraRun steps={STEPS} onDone={onCameraDone} onClose={() => setStage((s) => (s === 'camera' ? 'home' : s))} />}
+      {stage === 'camera' && <CameraRun steps={STEPS} film={{ source: 'assessment', group: film ?? 'assessment', groupTitle: 'Full assessment' }} onDone={onCameraDone} onClose={() => setStage((s) => (s === 'camera' ? 'home' : s))} />}
+      {sheet}
+      {film && stage === 'home' && <VideoCard group={film} />}
       {problem && (
         <Card className="border-amber">
           <Text className="text-sm leading-5 text-white">The camera couldn’t score anything this time, so nothing was saved. Make sure your head and feet are in the picture and the light is good, then try again.</Text>
@@ -145,7 +154,7 @@ export default function FullAssessment() {
         <Text className="text-sm leading-5 text-slate-200">
           Warm up for a few minutes. Prop your phone at waist height, 2–3 m away, with your head and feet in the picture. You get 10 seconds between checks, and you can pause or skip any of them. Stop if anything hurts.
         </Text>
-        <Text className="text-xs text-ink-soft">🔒 Video is analysed on this device and never saved. This is coaching feedback, not medical advice.</Text>
+        <Text className="text-xs text-ink-soft">🔒 Video is analysed on this device and only saved, here, if you said yes to that. This is coaching feedback, not medical advice.</Text>
       </Card>
       <Button label={last ? 'Take it again' : 'Start the assessment'} icon="videocam" variant={last ? 'secondary' : 'primary'} onPress={begin} />
     </Screen>

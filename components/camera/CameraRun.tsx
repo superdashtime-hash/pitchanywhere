@@ -4,10 +4,13 @@ import { Text, useWindowDimensions, View } from 'react-native';
 import { Button, formatSeconds } from '@/components/ui';
 import { COLORS } from '@/constants/options';
 import { useCast, useCastView } from '@/hooks/useCast';
+import { useVideoConsent } from '@/hooks/useVideoConsent';
 import { ballStats } from '@/lib/cast/ball';
 import { cue as beep } from '@/lib/feedback';
+import { filmKind } from '@/lib/form/moves';
 import type { AnalyzerSummary, FrameResult } from '@/lib/pose/analyzers';
 import { followsBall, type Tracking } from '@/lib/pose/workout';
+import type { Take } from '@/lib/video/library';
 import { say } from '@/lib/voice';
 
 import { CameraSettingsButton } from './CameraSettings';
@@ -39,7 +42,7 @@ export interface RunResult {
 const NOTHING: AnalyzerSummary = { reps: 0, score: 0, trackedMs: 0, issues: [] };
 
 /** One or more timed camera exercises in a row: get set, go, next. Used by skill tests, challenges and the full assessment. */
-export function CameraRun({ steps, onDone, onClose }: { steps: RunStep[]; onDone: (results: RunResult[]) => void; onClose: () => void }) {
+export function CameraRun({ steps, film, onDone, onClose }: { steps: RunStep[]; /** How to name the videos, if the player agreed to saving them. */ film: Pick<Take, 'source' | 'group' | 'groupTitle'>; onDone: (results: RunResult[]) => void; onClose: () => void }) {
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [error, setError] = useState('');
   const [seen, setSeen] = useState(false);
@@ -52,6 +55,7 @@ export function CameraRun({ steps, onDone, onClose }: { steps: RunStep[]; onDone
   const [live, setLive] = useState<{ key: string; frame: FrameResult } | null>(null);
   const { height } = useWindowDimensions();
   const { camera: tv } = useCast();
+  const saves = useVideoConsent()?.answer === 'yes';
 
   // The clock runs outside React so finishing a step happens exactly once.
   const clock = useRef({ elapsed: 0, last: 0 });
@@ -175,6 +179,7 @@ export function CameraRun({ steps, onDone, onClose }: { steps: RunStep[]; onDone
           kind={step.kind}
           setKey={key}
           active={isLive && running}
+          save={saves ? { ...film, title: step.title, kind: filmKind(step.kind) } : null}
           onStatus={(s, message) => {
             setStatus(s);
             if (s === 'error') setError(message ?? 'The camera couldn’t start.');

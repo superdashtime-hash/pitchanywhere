@@ -43,7 +43,9 @@ export const KEYS = {
   relay: 'pitchanywhere.relay.v1',
   /** How much video went through the live database today. */
   video: 'pitchanywhere.video.v1',
-  /** The latest 3D form recordings: movement only, never video. */
+  /** Whether videos of the player may be saved on this device. */
+  videoConsent: 'pitchanywhere.videoConsent.v1',
+  /** 3D recordings from older versions; they move to the video store (lib/video/store.ts). */
   forms: 'pitchanywhere.forms.v1',
   /** The TV this phone last sent to. */
   tvCode: 'pitchanywhere.tvCode.v1',

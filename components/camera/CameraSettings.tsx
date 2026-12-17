@@ -3,10 +3,12 @@ import { Modal, Platform, Pressable, ScrollView, Switch, Text, View } from 'reac
 
 import { Ionicons } from '@/components/Icon';
 import { Button } from '@/components/ui';
+import { useSaveQuestion } from '@/components/video/SaveQuestion';
 import { COLORS } from '@/constants/options';
 import { useAppState } from '@/hooks/useAppState';
 import { cameraCan, setCameraSettings, useCameraSettings } from '@/hooks/useCameraSettings';
 import { useCast } from '@/hooks/useCast';
+import { setVideoConsent, useVideoConsent } from '@/hooks/useVideoConsent';
 import { isFirebaseConfigured } from '@/lib/firebase';
 import { CAMERA_DEFAULTS } from '@/lib/pose/cameraOptions';
 
@@ -60,6 +62,8 @@ function RelayQuestion() {
 export function CameraSettingsSheet({ onClose }: { onClose: () => void }) {
   const s = useCameraSettings();
   const { settings, setSettings } = useAppState();
+  const saves = useVideoConsent()?.answer === 'yes';
+  const { ask, sheet } = useSaveQuestion();
   const [devices, setDevices] = useState<{ id: string; label: string }[]>([]);
   const web = Platform.OS === 'web';
   const computer = web && typeof window !== 'undefined' && Boolean(window.matchMedia?.('(hover: hover) and (pointer: fine)').matches);
@@ -139,6 +143,11 @@ export function CameraSettingsSheet({ onClose }: { onClose: () => void }) {
                 <Text className="text-xs leading-4 text-ink-soft">For a TV code on an Xbox or another network. Pictures are encrypted on your phone for that TV and deleted when you stop.</Text>
               </View>
             )}
+            <View className="gap-1">
+              <Toggle label="Save videos for 3D" value={saves} onChange={(on) => (on ? ask(() => {}, true) : setVideoConsent('no'))} />
+              <Text className="text-xs leading-4 text-ink-soft">On this device only, until you delete them in My videos and 3D.</Text>
+            </View>
+            {sheet}
             <Text className="text-xs leading-4 text-ink-soft">Counting and coaching work the same with the drawings off.</Text>
             <Button label="Done" onPress={onClose} />
             <Button label="Reset camera settings" variant="ghost" onPress={() => setCameraSettings(CAMERA_DEFAULTS)} />

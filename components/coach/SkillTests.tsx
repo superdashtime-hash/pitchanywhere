@@ -6,6 +6,8 @@ import { CameraRun, type RunResult, type RunStep } from '@/components/camera/Cam
 import { TouchMap } from '@/components/camera/TouchMap';
 import { Ionicons } from '@/components/Icon';
 import { Button, Card, Header, ProgressBar } from '@/components/ui';
+import { useSaveQuestion } from '@/components/video/SaveQuestion';
+import { VideoCard } from '@/components/video/VideoCard';
 import { COLORS } from '@/constants/options';
 import { CAMERA_MAP } from '@/data/cameraExercises';
 import { moveOfCheck } from '@/lib/form/moves';
@@ -13,6 +15,7 @@ import type { BallStats } from '@/lib/ball/touches';
 import { cue, unlockAudio } from '@/lib/feedback';
 import { enterFullscreen } from '@/lib/fullscreen';
 import { testTracking } from '@/lib/pose/workout';
+import { uid } from '@/lib/random';
 import { TIMED_SECONDS, checkStyle, formTrends, testChanges, testStatus, weekLabel, type SkillTest } from '@/lib/improvement';
 import type { FormCheckLog, Regimen, SkillTestResult } from '@/lib/types';
 
@@ -131,10 +134,13 @@ function StepButton({ label, icon, onPress }: { label: string; icon: 'remove' | 
 export function TestRunner({
   tests,
   previous,
+  film,
   onDone,
   onCancel,
 }: {
   tests: SkillTest[];
+  /** Where its videos belong when it is part of something bigger. */
+  film?: { group: string; groupTitle: string };
   previous: Map<string, number>;
   onDone: (scores: { testId: string; value: number }[]) => void;
   onCancel: () => void;
@@ -145,6 +151,9 @@ export function TestRunner({
   const [camera, setCamera] = useState(false);
   const [note, setNote] = useState<{ testId: string; text: string } | null>(null);
   const [touches, setTouches] = useState<{ testId: string; stats: BallStats } | null>(null);
+  const { ask, sheet } = useSaveQuestion();
+  const [own] = useState(() => ({ group: uid('film'), groupTitle: 'Skill tests' }));
+  const videos = film ?? own;
   const test = tests[step];
   const text = scores[test.id] ?? '';
   const last = step === tests.length - 1;
@@ -172,7 +181,7 @@ export function TestRunner({
 
   return (
     <>
-      {camera && <CameraRun steps={[cameraStep(test)]} onDone={onCamera} onClose={() => setCamera(false)} />}
+      {camera && <CameraRun steps={[cameraStep(test)]} film={{ source: 'test', ...videos }} onDone={onCamera} onClose={() => setCamera(false)} />}
       <Header eyebrow={`Test ${step + 1} of ${tests.length}`} title={test.name} subtitle={test.how} />
       <ProgressBar value={step / tests.length} />
       {step === 0 && <Text className="text-xs text-ink-soft">Warm up for a few minutes first, and stop if anything hurts.</Text>}
@@ -181,13 +190,16 @@ export function TestRunner({
           <Button
             label={tracked ? 'Measure with camera' : 'Do it on camera'}
             icon="videocam"
-            onPress={() => {
-              unlockAudio();
-              enterFullscreen();
-              setCamera(true);
-            }}
+            onPress={() =>
+              ask(() => {
+                unlockAudio();
+                enterFullscreen();
+                setCamera(true);
+              })
+            }
           />
         )}
+        {sheet}
         {note?.testId === test.id && !running && <Text className="text-center text-xs text-pitch">{note.text}</Text>}
         {test.mode !== 'count' && <TestClock key={test.id} mode={test.mode} onHeld={(s) => set(String(s))} onRunning={setRunning} />}
         {!running && (
@@ -219,6 +231,7 @@ export function TestRunner({
           <TouchMap stats={touches.stats} />
         </Card>
       )}
+      {note?.testId === test.id && !running && <VideoCard group={videos.group} />}
       {!running && (
         <View className="gap-2">
           <Button label={last ? 'Save my scores' : 'Next'} icon={last ? 'checkmark' : undefined} disabled={text === ''} onPress={() => next(scores)} />

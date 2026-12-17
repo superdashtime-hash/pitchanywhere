@@ -8,10 +8,14 @@ import { PoseCoach } from '@/components/camera/PoseCoach';
 import type { EmbedResultMessage } from '@/components/camera/types';
 import { Ionicons } from '@/components/Icon';
 import { Button, Card, Pill, Screen, type IconName } from '@/components/ui';
+import { useSaveQuestion } from '@/components/video/SaveQuestion';
+import { VideoCard } from '@/components/video/VideoCard';
 import { COLORS, skillMeta } from '@/constants/options';
 import { CAMERA_EXERCISES, CAMERA_MAP, ISSUE_ADVICE } from '@/data/cameraExercises';
 import { DRILL_MAP } from '@/data/drills';
 import { useAppState } from '@/hooks/useAppState';
+import { useVideoConsent } from '@/hooks/useVideoConsent';
+import { filmKind } from '@/lib/form/moves';
 import { enterFullscreen } from '@/lib/fullscreen';
 import type { AnalyzerSummary } from '@/lib/pose/analyzers';
 import { formCheckXp, localDate } from '@/lib/progress';
@@ -37,6 +41,9 @@ export default function CameraCheck() {
   const [result, setResult] = useState<FormCheckLog | null>(null);
   const [embed, setEmbed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const consent = useVideoConsent();
+  const { ask, sheet } = useSaveQuestion();
+  const [film, setFilm] = useState(() => uid('film'));
 
   // Embedded in the Android app's WebView (?embed=1): skip the intro and report back.
   // Read after mount so the static HTML matches the first client render.
@@ -44,6 +51,7 @@ export default function CameraCheck() {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;
     if (new URLSearchParams(window.location.search).get('embed') === '1') {
       setEmbed(true);
+      setFilm((own) => new URLSearchParams(window.location.search).get('group') ?? own);
       setStage('live');
     }
   }, []);
@@ -94,10 +102,13 @@ export default function CameraCheck() {
     setStage('intro');
   };
 
-  const start = () => {
-    enterFullscreen();
-    setStage('live');
-  };
+  const start = () =>
+    ask(() => {
+      enterFullscreen();
+      setFilm(uid('film'));
+      setAttempt((a) => a + 1);
+      setStage('live');
+    });
 
   const back = () => (router.canGoBack() ? router.back() : router.replace('/coach'));
 
@@ -106,7 +117,13 @@ export default function CameraCheck() {
     return (
       <SafeAreaView edges={['top', 'bottom']} className="flex-1 bg-black">
         <Stack.Screen options={{ title: exercise.name, headerShown: false }} />
-        <PoseCoach key={attempt} exercise={exercise} onFinish={onFinish} onCancel={onCancel} />
+        <PoseCoach
+          key={attempt}
+          exercise={exercise}
+          save={consent?.answer === 'yes' ? { source: 'check', title: exercise.name, kind: filmKind(exercise.id), group: film, groupTitle: exercise.name } : null}
+          onFinish={onFinish}
+          onCancel={onCancel}
+        />
       </SafeAreaView>
     );
   }
@@ -155,9 +172,10 @@ export default function CameraCheck() {
           <Card className="gap-2">
             <Text className="text-sm font-bold text-white">What the camera checks</Text>
             <Text className="text-sm leading-5 text-slate-200">{exercise.scoring}</Text>
-            <Text className="text-xs text-ink-soft">🔒 Video is analysed on this device and never saved. The first run downloads the pose model (about 10 MB).</Text>
+            <Text className="text-xs text-ink-soft">🔒 Video is analysed on this device. {consent?.answer === 'yes' ? 'It’s saved here for 3D, until you delete it.' : 'It’s only saved if you say yes to that.'} The first run downloads the pose model (about 10 MB).</Text>
           </Card>
           <Button label="Start camera check" icon="videocam" onPress={start} />
+          {sheet}
         </>
       )}
 
@@ -193,6 +211,8 @@ export default function CameraCheck() {
               )}
             </Card>
           </FadeIn>
+
+          <VideoCard group={film} />
 
           <Card className="gap-3">
             <Text className="text-base font-bold text-white">{result.issues.length ? 'Your pointers' : 'Coach says'}</Text>
@@ -231,10 +251,7 @@ export default function CameraCheck() {
               label="Try again"
               icon="refresh"
               variant="secondary"
-              onPress={() => {
-                setAttempt((a) => a + 1);
-                start();
-              }}
+              onPress={start}
             />
             <Button className="flex-1" label="Done" icon="checkmark" onPress={back} />
           </View>

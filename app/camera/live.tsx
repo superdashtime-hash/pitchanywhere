@@ -9,7 +9,7 @@ import { readSignal, type CameraLink } from '@/lib/cast/camera';
 import { readCameraSettings, type CameraSettings } from '@/lib/pose/cameraOptions';
 import { setPlayerHeight } from '@/lib/pose/player';
 
-type Target = Pick<LiveCameraProps, 'kind' | 'setKey' | 'active'> & { tv: boolean; relay?: boolean; video?: boolean; camera?: CameraSettings; height?: number };
+type Target = Pick<LiveCameraProps, 'kind' | 'setKey' | 'active' | 'save'> & { tv: boolean; relay?: boolean; video?: boolean; camera?: CameraSettings; height?: number };
 type Body<T> = T extends unknown ? Omit<T, 'type'> : never;
 
 function post(msg: Body<LiveCameraMessage>) {
@@ -19,7 +19,7 @@ function post(msg: Body<LiveCameraMessage>) {
 /** Only the camera picture, for the Android app's WebView (see components/camera/LiveCamera.tsx). */
 export default function EmbeddedCamera() {
   const [embedded, setEmbedded] = useState<boolean | null>(null);
-  const [target, setTarget] = useState<Target>({ kind: 'movement', setKey: '', active: false, tv: false });
+  const [target, setTarget] = useState<Target>({ kind: 'movement', setKey: '', active: false, save: null, tv: false });
 
   useEffect(() => {
     const yes = Platform.OS === 'web' && new URLSearchParams(window.location.search).get('embed') === '1';
@@ -65,6 +65,7 @@ export default function EmbeddedCamera() {
           kind={target.kind}
           setKey={target.setKey}
           active={target.active}
+          save={target.save ?? null}
           tv={tv}
           onStatus={(status, message) => post({ event: 'status', status, message })}
           onReps={(count) => post({ event: 'reps', count })}

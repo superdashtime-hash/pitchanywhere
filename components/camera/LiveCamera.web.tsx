@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 
+import { SavingMark, type SavingState } from '@/components/video/SavingMark';
 import { useCameraSettings, useCameraZoom } from '@/hooks/useCameraSettings';
 import { useShareCamera } from '@/hooks/useShareCamera';
 import { BallFinder } from '@/lib/ball/finder';
@@ -10,6 +11,7 @@ import { cameraFit } from '@/lib/pose/geometry';
 import { PoseStabilizer } from '@/lib/pose/stabilizer';
 import { cameraErrorText, drawBall, drawSkeleton, newPictures, openTracker, playerReader } from '@/lib/pose/tracker';
 import { followsBall } from '@/lib/pose/workout';
+import { film, type Filming } from '@/lib/video/recorder';
 
 import type { BallStatus, LiveCameraProps } from './types';
 
@@ -28,11 +30,14 @@ export function LiveCamera(props: LiveCameraProps) {
   const look = useRef(options);
   look.current = options;
   useCameraZoom(open, options.zoom);
+  const [saving, setSaving] = useState<SavingState>({ saving: false, problem: null });
 
   useEffect(() => {
     let cancelled = false;
     let raf = 0;
     let stream: MediaStream | null = null;
+    /** The video of the current set. */
+    let filming: Filming | null = null;
 
     (async () => {
       try {
@@ -66,6 +71,21 @@ export function LiveCamera(props: LiveCameraProps) {
         latest.current.onStatus('ready');
         setOpen(s);
 
+        let filmed = '';
+        /** One video per set: waits while the set is paused and ends when the next one starts. */
+        const keepFilming = (p: LiveCameraProps) => {
+          if (filming && (!p.save || p.setKey !== filmed)) {
+            void filming.stop();
+            filming = null;
+          }
+          if (!p.active) filming?.pause();
+          else if (filming) filming.resume();
+          else if (p.save && p.setKey !== filmed) {
+            filmed = p.setKey;
+            filming = film(s, p.save, { video, onState: (on, problem) => !cancelled && setSaving((was) => (was.saving === on && was.problem === problem ? was : { saving: on, problem })) });
+          }
+        };
+
         const loop = () => {
           if (cancelled) return;
           raf = requestAnimationFrame(loop);
@@ -77,6 +97,7 @@ export function LiveCamera(props: LiveCameraProps) {
           last = now;
           const pose = readPlayer(video, now);
           const p = latest.current;
+          keepFilming(p);
           let good = canSee(p.kind, pose?.image);
           if (good !== seen) {
             seen = good;
@@ -144,6 +165,8 @@ export function LiveCamera(props: LiveCameraProps) {
     return () => {
       cancelled = true;
       cancelAnimationFrame(raf);
+      // Before the camera goes off, so the last moment is in it.
+      void filming?.stop();
       stream?.getTracks().forEach((t) => t.stop());
       finderRef.current = null;
     };
@@ -162,6 +185,7 @@ export function LiveCamera(props: LiveCameraProps) {
     <View className="flex-1 overflow-hidden bg-black" onLayout={(e) => setBox({ w: e.nativeEvent.layout.width, h: Math.max(1, e.nativeEvent.layout.height) })}>
       <video ref={videoRef} playsInline muted aria-label="Your camera" onResize={(e) => measure(e.currentTarget)} onLoadedMetadata={(e) => measure(e.currentTarget)} style={picture} />
       <canvas ref={canvasRef} style={picture} onClick={onTap} />
+      <SavingMark {...saving} />
     </View>
   );
 }

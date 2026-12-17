@@ -7,6 +7,7 @@ import { Quiz } from '@/components/coach/Quiz';
 import { ImprovementCard, TestRunner } from '@/components/coach/SkillTests';
 import { AccountButton } from '@/components/AccountButton';
 import { AssessmentCard } from '@/components/camera/AssessmentCard';
+import { MyVideosCard } from '@/components/video/VideoCard';
 import { Ionicons } from '@/components/Icon';
 import { Button, Card, Chip, Header, Pill, ProgressBar, Screen, SectionTitle, formatSeconds, type IconName } from '@/components/ui';
 import { COLORS, PROGRAM_LENGTHS, programLength, skillMeta } from '@/constants/options';
@@ -69,6 +70,7 @@ export default function Coach() {
             ))}
             <Button label="Start my assessment" icon="sparkles" onPress={() => setQuiz('first')} />
             <FormCoachCard />
+            <MyVideosCard />
             <AccountRow />
           </>
         ) : (
@@ -252,6 +254,7 @@ export default function Coach() {
       <View className="gap-2">
         <SectionTitle>Camera form coach</SectionTitle>
         <FormCoachCard />
+        <MyVideosCard />
         <AssessmentCard formChecks={progress.formChecks} />
         {CAMERA_EXERCISES.map((e) => {
           const h = formByExercise.get(e.id);

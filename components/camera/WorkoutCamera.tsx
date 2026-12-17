@@ -5,7 +5,9 @@ import { Button, formatSeconds } from '@/components/ui';
 import { COLORS } from '@/constants/options';
 import { DRILL_MAP } from '@/data/drills';
 import { useCast } from '@/hooks/useCast';
+import { useVideoConsent } from '@/hooks/useVideoConsent';
 import type { useWorkout } from '@/hooks/useWorkout';
+import { filmKind } from '@/lib/form/moves';
 import type { AnalyzerSummary, FrameResult } from '@/lib/pose/analyzers';
 import { followsBall, trackingFor } from '@/lib/pose/workout';
 import type { SessionPlan } from '@/lib/types';
@@ -21,6 +23,7 @@ export function WorkoutCamera({
   w,
   plan,
   session,
+  film,
   onSummary,
   onLive,
   onNoCamera,
@@ -30,6 +33,8 @@ export function WorkoutCamera({
   plan: SessionPlan;
   /** Changes each time the camera is opened, so reopening mid-set keeps the earlier score. */
   session: number;
+  /** Videos of one workout belong together. */
+  film: string;
   onSummary: (blockIdx: number, setKey: string, summary: AnalyzerSummary) => void;
   /** The latest reading with its set ("block-set"), for the TV. */
   onLive: (live: { key: string; frame: FrameResult }) => void;
@@ -49,6 +54,7 @@ export function WorkoutCamera({
   const spoken = useRef({ id: '', at: 0 });
   const { height } = useWindowDimensions();
   const { camera: tv } = useCast();
+  const saves = useVideoConsent()?.answer === 'yes';
 
   const block = plan.blocks[state.blockIdx];
   const drill = DRILL_MAP[block.drillId];
@@ -100,6 +106,11 @@ export function WorkoutCamera({
           kind={kind}
           setKey={setKey}
           active={working && state.running}
+          save={
+            saves
+              ? { source: 'workout', title: block.sets > 1 ? `${drill.name}, set ${state.setIdx + 1}` : drill.name, kind: filmKind(kind, block.drillId), group: film, groupTitle: plan.title }
+              : null
+          }
           onStatus={(s, message) => {
             setStatus(s);
             if (s === 'error') setError(message ?? 'The camera couldn’t start.');

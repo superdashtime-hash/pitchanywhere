@@ -445,7 +445,15 @@ export function buildClip(raw: RawFrame[], { aspect, body, standUntil = -Infinit
   const poses = want.map((_, f) => pose(f));
 
   // A phone leaning against something looks slightly up, and the model tends to lean people. Standing tall shows by how much.
-  const lean = stillAt.map((_, f) => unit(take(halfway(poses[f][J.lShoulder], poses[f][J.rShoulder]), halfway(poses[f][J.lAnkle], poses[f][J.rAnkle]))));
+  const straight = (f: number) => {
+    const p = poses[f];
+    const inLine = (a: number, b: number, c: number) => dot(unit(take(p[a], p[b])), unit(take(p[b], p[c]))) > 0.95;
+    const tall = curves[J.lAnkle].iy[f] + curves[J.rAnkle].iy[f] - curves[J.lShoulder].iy[f] - curves[J.rShoulder].iy[f];
+    const aside = (curves[J.lAnkle].ix[f] + curves[J.rAnkle].ix[f] - curves[J.lShoulder].ix[f] - curves[J.rShoulder].ix[f]) * aspect;
+    return inLine(J.lShoulder, J.lHip, J.lKnee) && inLine(J.rShoulder, J.rHip, J.rKnee) && inLine(J.lHip, J.lKnee, J.lAnkle) && inLine(J.rHip, J.rKnee, J.rAnkle) && Math.abs(aside) < 0.3 * tall;
+  };
+  const upright = stillAt.length ? stillAt.map((_, f) => f) : standUntil === -Infinity ? at.map((_, f) => f).filter(straight) : [];
+  const lean = (upright.length >= 8 ? upright : []).map((f) => unit(take(halfway(poses[f][J.lShoulder], poses[f][J.rShoulder]), halfway(poses[f][J.lAnkle], poses[f][J.rAnkle]))));
   if (lean.length) {
     const up = unit(lean.reduce((a, b) => add(a, b)));
     const angle = Math.acos(Math.max(-1, Math.min(1, up[1])));

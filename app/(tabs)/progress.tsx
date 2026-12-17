@@ -20,12 +20,17 @@ import { BADGES, TIERS, type Challenge } from '@/data/skillTree';
 import { useAppState } from '@/hooks/useAppState';
 import { computeStreaks, currentTier, earnedBadges, localDate, skillMeters, totals } from '@/lib/progress';
 import { FadeIn } from '@/components/anim';
+import { useSaveQuestion } from '@/components/video/SaveQuestion';
+import { MyVideosCard, VideoCard } from '@/components/video/VideoCard';
+import { uid } from '@/lib/random';
 import type { IconName } from '@/components/ui';
 
 export default function Progress() {
   const { progress, completeChallenge, resetProgress, ready, setup, setSetup } = useAppState();
   const [confirmReset, setConfirmReset] = useState(false);
   const [attempt, setAttempt] = useState<Challenge | null>(null);
+  const { ask, sheet } = useSaveQuestion();
+  const [film, setFilm] = useState('');
   /** After a camera attempt: the result, or a question when only the player knows how it went. */
   const [outcome, setOutcome] = useState<{ id: string; text: string; ask: boolean } | null>(null);
 
@@ -68,9 +73,11 @@ export default function Progress() {
 
   return (
     <Screen>
+      {sheet}
       {attempt && (
         <CameraRun
           steps={[{ ...challengeTracking(attempt.id), id: attempt.id, title: attempt.title, how: attempt.detail, repLabel: 'taps', seconds: challengeTracking(attempt.id).seconds ?? null }]}
+          film={{ source: 'challenge', group: film, groupTitle: `Challenge: ${attempt.title}` }}
           onDone={onAttempt(attempt)}
           onClose={() => setAttempt(null)}
         />
@@ -203,18 +210,22 @@ export default function Progress() {
                       <Pressable
                         accessibilityRole="button"
                         accessibilityLabel={`Try ${c.title} on camera`}
-                        onPress={() => {
-                          unlockAudio();
-                          enterFullscreen();
-                          setOutcome(null);
-                          setAttempt(c);
-                        }}
+                        onPress={() =>
+                          ask(() => {
+                            unlockAudio();
+                            enterFullscreen();
+                            setOutcome(null);
+                            setFilm(uid('film'));
+                            setAttempt(c);
+                          })
+                        }
                         className="h-11 w-11 items-center justify-center rounded-xl bg-pitch active:opacity-80"
                       >
                         <Ionicons name="videocam" size={18} color={COLORS.ink} />
                       </Pressable>
                     )}
                     </View>
+                    {outcome?.id === c.id && <VideoCard group={film} />}
                     {outcome?.id === c.id && (
                       <View className="flex-row items-center gap-2 px-2">
                         <Text className="flex-1 text-sm font-semibold text-pitch">{outcome.text}</Text>
@@ -259,6 +270,8 @@ export default function Progress() {
           })}
         </View>
       </View>
+
+      <MyVideosCard />
 
       {(progress.formChecks ?? []).length > 0 && (
         <View className="gap-2">
@@ -326,7 +339,7 @@ export default function Progress() {
 
       {confirmReset ? (
         <Card className="gap-2 border-rose">
-          <Text className="text-sm text-white">Erase all streaks, XP, badges and saved drills on this device?</Text>
+          <Text className="text-sm text-white">Erase all streaks, XP, badges and saved drills on this device? Your videos stay; you delete those in My videos and 3D.</Text>
           <View className="flex-row gap-2">
             <Button className="flex-1" label="Cancel" variant="secondary" onPress={() => setConfirmReset(false)} />
             <Button
