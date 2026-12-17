@@ -8,10 +8,13 @@ import { heightText, weightText } from '@/lib/form/body';
 import { Button, ProgressBar, type IconName } from '@/components/ui';
 import { COLORS, EQUIPMENT, MAX_GOALS, PROGRAM_LENGTHS, SKILLS, SPACES } from '@/constants/options';
 import { checkStyle } from '@/lib/improvement';
+import { roleInfo } from '@/lib/tailor';
 import { skillPossible } from '@/lib/trainer';
 import type { Assessment, BodyProfile, EquipmentId } from '@/lib/types';
 
-type Draft = Omit<Assessment, 'takenAt'>;
+import { RolePicker } from './MadeForYou';
+
+type Draft = Omit<Assessment, 'takenAt' | 'body'>;
 
 const DEFAULT: Draft = {
   experience: 'casual',
@@ -147,7 +150,7 @@ export function Quiz({
     },
     {
       q: 'What’s your body like?',
-      help: 'Optional. The form coach uses it to build your 3D model and to set goals that fit you. You can skip it and do it later.',
+      help: 'Your height sets the distances in your drills. Your weight sets how many jumps, how much rest and how much strength work you get. It also makes your 3D model. Optional: you can skip it and add it later.',
       body:
         body && !editBody ? (
           <View className="flex-row items-center gap-3 rounded-xl border border-pitch bg-pitch/15 p-3">
@@ -171,19 +174,9 @@ export function Quiz({
         ),
     },
     {
-      q: 'Where do you play (or want to)?',
-      body: (
-        <Choice
-          value={d.position}
-          onChange={(position) => set({ position })}
-          options={[
-            { value: 'attacker', label: 'Attacker', detail: 'Scoring, dribbling, beating defenders', emoji: '🎯' },
-            { value: 'midfielder', label: 'Midfielder', detail: 'Passing, vision, first touch', emoji: '🧭' },
-            { value: 'defender', label: 'Defender', detail: 'Tackling, positioning, clearing', emoji: '🛡️' },
-            { value: 'unsure', label: 'Not sure yet', detail: 'A bit of everything', emoji: '🤷' },
-          ]}
-        />
-      ),
+      q: 'What’s your preferred position?',
+      help: `${!d.role && d.position !== 'unsure' ? `Last time you said ${d.position}. Which one is closest? ` : ''}You’ll get its drills and skills every week.`,
+      body: <RolePicker value={d.role} unsure={!d.role && d.position === 'unsure'} onChange={(role) => set({ role, position: roleInfo(role)?.group ?? 'unsure' })} />,
     },
     {
       q: 'What do you most want to improve?',
@@ -376,7 +369,7 @@ export function Quiz({
           label={last ? (retake && !newProgram ? 'Save check-in' : 'Build my program') : 'Next'}
           icon={last ? 'sparkles' : 'arrow-forward'}
           disabled={!canNext}
-          onPress={() => (last ? onDone({ ...d, takenAt: Date.now() }, name, !retake || newProgram) : setStep(step + 1))}
+          onPress={() => (last ? onDone({ ...d, ...(body ? { body } : {}), takenAt: Date.now() }, name, !retake || newProgram) : setStep(step + 1))}
         />
       </View>
     </View>

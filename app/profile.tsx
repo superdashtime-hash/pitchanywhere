@@ -14,6 +14,7 @@ import { useAppState } from '@/hooks/useAppState';
 import { useAuth } from '@/hooks/useAuth';
 import { heightText, weightText } from '@/lib/form/body';
 import { freshCard, MAX_PROFILES, nameOf, POSITIONS } from '@/lib/profiles';
+import { roleInfo, sameFit } from '@/lib/tailor';
 import { computeStreaks, currentTier, earnedBadges, totals } from '@/lib/progress';
 
 export default function ProfileScreen() {
@@ -26,7 +27,7 @@ export default function ProfileScreen() {
 const FOOT = { left: 'left-footed', right: 'right-footed', both: 'two-footed' } as const;
 
 function Page() {
-  const { profiles, me, setMe, openProfile, addProfile, deleteProfile, settings, setSettings, progress, trainer } = useAppState();
+  const { profiles, me, setMe, openProfile, addProfile, deleteProfile, settings, setSettings, progress, trainer, fitProgram } = useAppState();
   const { user, signOut } = useAuth();
   const [form, setForm] = useState<'card' | 'body' | 'new' | 'delete' | null>(null);
   const [busy, setBusy] = useState(false);
@@ -61,7 +62,7 @@ function Page() {
           saveLabel="Save"
           onCancel={() => setForm(null)}
           onSave={(card) => {
-            setMe({ number: undefined, team: undefined, position: undefined, ...card });
+            setMe({ number: undefined, team: undefined, position: undefined, role: undefined, ...card });
             setForm(null);
           }}
         />
@@ -75,7 +76,7 @@ function Page() {
           {me.team && <Text className="text-sm text-slate-200">{me.team}</Text>}
           <View className="flex-row flex-wrap justify-center gap-2">
             <Pill label={tier.name} color={COLORS.pitch} icon="ribbon-outline" />
-            {me.position && me.position !== 'unsure' && <Pill label={POSITIONS.find((p) => p.id === me.position)?.label ?? ''} color={COLORS.sky} />}
+            {me.position && me.position !== 'unsure' && <Pill label={roleInfo(me.role)?.label ?? POSITIONS.find((p) => p.id === me.position)?.label ?? ''} color={COLORS.sky} />}
             {body && <Pill label={FOOT[body.foot]} />}
           </View>
           <Button label={me.name ? 'Edit profile' : 'Set up your profile'} icon="create-outline" variant={me.name ? 'ghost' : 'primary'} onPress={() => setForm('card')} />
@@ -115,9 +116,15 @@ function Page() {
           />
         ) : (
           <Text className="text-sm leading-5 text-slate-200">
-            {body ? `${heightText(body)} · ${weightText(body.weightKg, body)} · ${FOOT[body.foot]}` : 'Your height, weight and stronger foot make the 3D model and the camera’s advice fit you.'}
+            {body ? `${heightText(body)} · ${weightText(body.weightKg, body)} · ${FOOT[body.foot]}` : 'Your height, weight and stronger foot make your coach program, the 3D model and the camera’s advice fit you.'}
           </Text>
         )}
+        {trainer.regimen && answers?.length && form !== 'body' && !sameFit(trainer.regimen.assessment, { role: me.role, body }) ? (
+          <View className="gap-2">
+            <Text className="text-sm leading-5 text-white">Your coach program doesn’t use your latest position and body yet.</Text>
+            <Button label="Update my program" icon="sparkles" onPress={() => fitProgram({ role: me.role, position: me.position, body })} />
+          </View>
+        ) : null}
       </Card>
 
       <Card className="gap-3">

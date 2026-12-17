@@ -106,3 +106,11 @@ test('the Android app passes look and player to the pages it shows', () => {
   assert.deepEqual(readHost(hostParams(look, profiles)), {});
   assert.deepEqual(readHost('?embed=1&look={bad&player='), {});
 });
+
+test('a player card keeps the exact position and its group together', () => {
+  const card = readCard({ name: 'Sam', role: 'goalkeeper', position: 'attacker' });
+  assert.equal(card.role, 'goalkeeper');
+  assert.equal(card.position, 'defender');
+  assert.equal(readCard({ role: 'libero', position: 'midfielder' }).role, undefined);
+  assert.equal(readCard({ position: 'midfielder' }).position, 'midfielder');
+});

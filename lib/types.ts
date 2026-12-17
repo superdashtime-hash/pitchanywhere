@@ -1,4 +1,5 @@
 import type { BallStats } from '@/lib/ball/touches';
+import type { Tailor } from '@/lib/tailor';
 
 export type SpaceId = 'hallway' | 'living' | 'driveway' | 'park' | 'wall';
 export type EquipmentId = 'ball' | 'soft' | 'markers' | 'wall' | 'none';
@@ -92,6 +93,8 @@ export interface Drill {
   easier: string;
   /** Progression: how to make it harder. */
   harder: string;
+  /** Only put in programs of players in this position. Everyone can still pick it in the library. */
+  role?: Role;
 }
 
 export type BaseDrill = Omit<Drill, 'skills' | 'purpose' | 'easier' | 'harder'>;
@@ -102,6 +105,8 @@ export interface SessionBlock {
   workSeconds: number;
   restSeconds: number;
   role: 'warmup' | 'main' | 'finisher';
+  /** Set-up that depends on the player, such as how far apart to put the markers. */
+  note?: string;
 }
 
 export interface SessionPlan {
@@ -115,6 +120,8 @@ export interface SessionPlan {
   challenge?: Challenge;
   /** Set when the plan is a day of the personal trainer program. */
   regimenDayId?: string;
+  /** What it was fitted to, so a swapped drill fits too. */
+  tailor?: Tailor;
   blocks: SessionBlock[];
 }
 
@@ -149,6 +156,8 @@ export interface ProgressState {
 export type Experience = 'new' | 'casual' | 'team' | 'competitive';
 export type AgeGroup = 'u12' | 'teen' | 'adult' | '35plus';
 export type Position = 'attacker' | 'midfielder' | 'defender' | 'unsure';
+/** The exact position. `position` keeps the broad group next to it. */
+export type Role = 'goalkeeper' | 'centre-back' | 'full-back' | 'defensive-mid' | 'central-mid' | 'attacking-mid' | 'winger' | 'striker';
 export type JuggleBand = '0-5' | '6-20' | '21-50' | '50+';
 export type FitnessBand = 'low' | 'ok' | 'high';
 
@@ -158,6 +167,10 @@ export interface Assessment {
   experience: Experience;
   age: AgeGroup;
   position: Position;
+  /** Preferred position. Missing when the player has none, or on answers saved before this was a choice. */
+  role?: Role;
+  /** Height, weight and so on when the program was made. */
+  body?: BodyProfile;
   goals: SkillId[];
   juggles: JuggleBand;
   /** 1 (can't use it) … 5 (as good as my strong foot). */

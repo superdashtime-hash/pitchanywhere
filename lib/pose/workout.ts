@@ -24,6 +24,12 @@ const BALL: Tracking = { kind: 'touches', countsReps: false };
 const JUGGLING: Tracking = { kind: 'juggling', countsReps: true };
 
 const DRILLS: Record<string, Tracking> = {
+  'keeper-set-shuffle': { kind: 'defensive-stance', countsReps: true },
+  // Catches and throws are done with the hands, so they aren't touches.
+  'keeper-w-catch': MOVEMENT,
+  'keeper-wall-saves': MOVEMENT,
+  'keeper-low-save': MOVEMENT,
+  'keeper-throws': MOVEMENT,
   'sock-juggle-ladder': JUGGLING,
   'walking-juggles': JUGGLING,
   'tick-tocks': { kind: 'touches', countsReps: true },

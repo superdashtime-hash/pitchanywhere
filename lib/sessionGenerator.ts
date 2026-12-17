@@ -1,6 +1,7 @@
 import { SIZE_RANK, SPACES } from '@/constants/options';
 import { DRILLS, DRILL_MAP } from '@/data/drills';
 import { seededRandom, uid } from '@/lib/random';
+import { tailorRest, tailorScore, type Tailor } from '@/lib/tailor';
 import type { Challenge, Difficulty, Drill, EquipmentId, SessionBlock, SessionPlan, SkillId, SpaceId } from '@/lib/types';
 
 const DIFF_RANK: Record<Difficulty, number> = { Beginner: 0, Intermediate: 1, Advanced: 2 };
@@ -16,6 +17,8 @@ export interface GeneratorInput {
   /** Highest difficulty unlocked by the user's tier ("Push me" ignores it). */
   maxDifficulty?: Difficulty;
   seed?: number;
+  /** The player's position and body (see lib/tailor.ts). */
+  tailor?: Tailor;
 }
 
 /** What the user can actually train with, given their space and kit. */
@@ -65,7 +68,7 @@ const DIFF_PREF: Record<Challenge, Record<Difficulty, number>> = {
 };
 
 function allowedPool(input: GeneratorInput): Drill[] {
-  const fits = fittingDrills(input.space, input.equipment);
+  const fits = fittingDrills(input.space, input.equipment).filter((d) => !d.role || d.role === input.tailor?.role);
   const challenge = input.challenge ?? 'balanced';
   if (challenge === 'hard') return fits;
   const maxRank = DIFF_RANK[input.maxDifficulty ?? 'Advanced'];
@@ -77,7 +80,7 @@ function allowedPool(input: GeneratorInput): Drill[] {
 function scoreDrill(d: Drill, input: GeneratorInput, rand: () => number): number {
   const focus = input.focus ?? [];
   const matches = d.skills.filter((s) => focus.includes(s)).length;
-  return matches * 10 + DIFF_PREF[input.challenge ?? 'balanced'][d.difficulty] + rand() * 3;
+  return matches * 10 + DIFF_PREF[input.challenge ?? 'balanced'][d.difficulty] + tailorScore(d.id, input.tailor) + rand() * 3;
 }
 
 /**
@@ -98,6 +101,7 @@ export function generateSession(input: GeneratorInput): SessionPlan {
     minutes: input.minutes,
     focus: input.focus ?? [],
     challenge: input.challenge ?? 'balanced',
+    ...(input.tailor ? { tailor: input.tailor } : {}),
   };
   if (pool.length === 0) return { ...base, title: 'No matching drills', blocks: [] };
 
@@ -110,7 +114,7 @@ export function generateSession(input: GeneratorInput): SessionPlan {
   const warmups = pool.filter((d) => d.category === 'fitness').sort((a, b) => DIFF_RANK[a.difficulty] - DIFF_RANK[b.difficulty] || scores.get(b.id)! - scores.get(a.id)!);
   if (input.minutes >= 15 && warmups.length && pool.length > 2) {
     const w = warmups[0];
-    blocks.push({ drillId: w.id, sets: 2, workSeconds: w.workSeconds, restSeconds: w.restSeconds, role: 'warmup' });
+    blocks.push({ drillId: w.id, sets: 2, workSeconds: w.workSeconds, restSeconds: tailorRest(w.restSeconds, input.tailor), role: 'warmup' });
     used.add(w.id);
   }
 
@@ -128,7 +132,7 @@ export function generateSession(input: GeneratorInput): SessionPlan {
       }
     }
     if (!best) break;
-    blocks.push({ drillId: best.id, sets: best.sets, workSeconds: best.workSeconds, restSeconds: best.restSeconds, role: 'main' });
+    blocks.push({ drillId: best.id, sets: best.sets, workSeconds: best.workSeconds, restSeconds: tailorRest(best.restSeconds, input.tailor), role: 'main' });
     used.add(best.id);
     usedCats.set(best.category, (usedCats.get(best.category) ?? 0) + 1);
   }
@@ -186,7 +190,7 @@ function fitToBudget(blocks: SessionBlock[], budget: number) {
 /** Replace one block with the best other drill that fits (same category preferred). */
 export function swapBlock(plan: SessionPlan, index: number, maxDifficulty?: Difficulty): SessionPlan {
   if (!plan.space || !plan.equipment) return plan;
-  const input: GeneratorInput = { space: plan.space, equipment: plan.equipment, minutes: plan.minutes, focus: plan.focus, challenge: plan.challenge, maxDifficulty };
+  const input: GeneratorInput = { space: plan.space, equipment: plan.equipment, minutes: plan.minutes, focus: plan.focus, challenge: plan.challenge, maxDifficulty, tailor: plan.tailor };
   const current = DRILL_MAP[plan.blocks[index].drillId];
   const inPlan = new Set(plan.blocks.map((b) => b.drillId));
   const rand = seededRandom(Date.now());
@@ -197,7 +201,7 @@ export function swapBlock(plan: SessionPlan, index: number, maxDifficulty?: Diff
   const next = candidates[0]?.d;
   if (!next) return plan;
   const blocks = plan.blocks.map((b) => ({ ...b }));
-  blocks[index] = { ...blocks[index], drillId: next.id, workSeconds: next.workSeconds, restSeconds: next.restSeconds };
+  blocks[index] = { role: blocks[index].role, sets: blocks[index].sets, drillId: next.id, workSeconds: next.workSeconds, restSeconds: tailorRest(next.restSeconds, plan.tailor) };
   fitToBudget(blocks, plan.minutes * 60);
   return { ...plan, blocks };
 }
@@ -215,8 +219,11 @@ export function removeBlock(plan: SessionPlan, index: number): SessionPlan {
 export function canSwap(plan: SessionPlan, maxDifficulty?: Difficulty): boolean {
   if (!plan.space || !plan.equipment) return false;
   const inPlan = new Set(plan.blocks.map((b) => b.drillId));
-  return allowedPool({ space: plan.space, equipment: plan.equipment, minutes: plan.minutes, challenge: plan.challenge, maxDifficulty }).some((d) => !inPlan.has(d.id));
+  return allowedPool({ space: plan.space, equipment: plan.equipment, minutes: plan.minutes, challenge: plan.challenge, maxDifficulty, tailor: plan.tailor }).some((d) => !inPlan.has(d.id));
 }
+
+/** How to set a drill up, with this player's own distances. */
+export const setupTip = (drill: Drill, block: SessionBlock | undefined) => (block?.note ? `${drill.substitutionTip} ${block.note}` : drill.substitutionTip);
 
 /** One-drill plan for the "Train this drill" button. */
 export function singleDrillPlan(drill: Drill): SessionPlan {

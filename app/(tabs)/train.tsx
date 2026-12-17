@@ -32,7 +32,7 @@ import type { AnalyzerSummary, FrameResult } from '@/lib/pose/analyzers';
 import { combineSets, followsBall, trackingFor } from '@/lib/pose/workout';
 import { badgeById, currentTier, earnedBadges, localDate } from '@/lib/progress';
 import { uid } from '@/lib/random';
-import { generateSession, planSeconds } from '@/lib/sessionGenerator';
+import { generateSession, planSeconds, setupTip } from '@/lib/sessionGenerator';
 import type { Challenge, ProgressState, SessionLog, SkillId } from '@/lib/types';
 import { say, stopVoice } from '@/lib/voice';
 
@@ -491,7 +491,7 @@ function TrainPage() {
                 {state.phase === 'ready' || state.phase === 'prep' ? 'Set up' : `Focus ${cueIdx + 1}/${drill.cues.length}`}
               </Text>
               <Text className="text-base font-semibold leading-6 text-white">
-                {state.phase === 'ready' || state.phase === 'prep' ? drill.substitutionTip : state.phase === 'rest' ? `Next: ${drill.cues[(state.setIdx + 1) % drill.cues.length]}` : focusCue}
+                {state.phase === 'ready' || state.phase === 'prep' ? setupTip(drill, block) : state.phase === 'rest' ? `Next: ${drill.cues[(state.setIdx + 1) % drill.cues.length]}` : focusCue}
               </Text>
             </View>
           </View>
@@ -503,7 +503,7 @@ function TrainPage() {
             <Text className="text-[11px] font-black uppercase tracking-widest text-amber">Coming up: set this up now</Text>
             <Text className="text-base font-bold text-white">{nextDrill.name}</Text>
             <PitchDiagram diagram={nextDrill.diagram} compact autoPlay />
-            <Text className="text-xs text-slate-300">{nextDrill.substitutionTip}</Text>
+            <Text className="text-xs text-slate-300">{setupTip(nextDrill, nextBlock)}</Text>
           </Card>
         </FadeIn>
       )}

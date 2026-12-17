@@ -133,7 +133,7 @@ export function BodyForm({ initial, age, onSave, onCancel, saveLabel = 'Save' }:
         <Pick options={AGES} value={years} onChange={setYears} />
       </View>
       <Text className="text-xs leading-4 text-ink-soft">
-        🔒 Used for the size of your 3D model and for goals that fit your body, never to judge it. Kept on this device, and in your own account if you’re signed in.
+        🔒 Used to fit your program, your 3D model and your goals to you, never to judge your body. Kept on this device, and in your own account if you’re signed in.
       </Text>
       <View className="flex-row gap-2">
         {onCancel && <Button className="flex-1" label="Cancel" variant="ghost" onPress={onCancel} />}

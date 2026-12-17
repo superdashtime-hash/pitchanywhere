@@ -10,6 +10,7 @@ import type { useWorkout } from '@/hooks/useWorkout';
 import { filmKind } from '@/lib/form/moves';
 import type { AnalyzerSummary, FrameResult } from '@/lib/pose/analyzers';
 import { followsBall, trackingFor } from '@/lib/pose/workout';
+import { setupTip } from '@/lib/sessionGenerator';
 import type { SessionPlan } from '@/lib/types';
 import { say } from '@/lib/voice';
 
@@ -149,7 +150,7 @@ export function WorkoutCamera({
             </Text>
             <Text className="text-center text-2xl font-black text-white">{nextDrill?.name ?? drill.name}</Text>
             <Text className="text-center text-base text-slate-200">
-              {nextDrill?.substitutionTip ?? (state.phase === 'rest' ? drill.cues[(state.setIdx + 1) % drill.cues.length] : focus)}
+              {nextDrill ? setupTip(nextDrill, next) : state.phase === 'rest' ? drill.cues[(state.setIdx + 1) % drill.cues.length] : block.note ? `${focus} ${block.note}` : focus}
             </Text>
             <SeenLine seen={seen} />
             <BallSeenLine ball={ball} />

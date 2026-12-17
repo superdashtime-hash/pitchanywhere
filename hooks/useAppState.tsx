@@ -17,7 +17,8 @@ import { setSoundEnabled, setVibration } from '@/lib/feedback';
 import { setVoiceEnabled, setVoiceRate, stopVoice } from '@/lib/voice';
 import { currentWeek } from '@/lib/improvement';
 import { setPlayerHeight } from '@/lib/pose/player';
-import { generateRegimen, resizeRegimen } from '@/lib/trainer';
+import { roleInfo, sameFit, type Fit } from '@/lib/tailor';
+import { generateRegimen, refitRegimen, resizeRegimen } from '@/lib/trainer';
 import type { Assessment, BodyProfile, CategoryId, Challenge, EquipmentId, FormCheckLog, ProgressState, Regimen, SessionLog, SessionPlan, SkillId, SpaceId, TrainerProfile } from '@/lib/types';
 
 export interface SetupPrefs {
@@ -147,6 +148,8 @@ interface AppState {
   trainer: TrainerState;
   /** Save quiz answers. First time (or newProgram) builds a fresh program. */
   saveAssessment: (a: Assessment, name: string | undefined, newProgram: boolean) => void;
+  /** Save a position and body, and fit the running program to them. */
+  fitProgram: (fit: Fit) => void;
   /** Make the current program longer or shorter, keeping finished days. */
   changeProgramLength: (weeks: number) => void;
   /** Save skill test scores against the current program week. */
@@ -423,13 +426,23 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     (a: Assessment, name: string | undefined, newProgram: boolean) => {
       const t = trainerRef.current;
       const profile: TrainerProfile = { ...t.profile, name: name?.trim() || t.profile?.name, assessments: [...(t.profile?.assessments ?? []), a] };
-      const regimen = newProgram || !t.regimen ? generateRegimen(a, profile.name) : t.regimen;
+      const regimen = newProgram || !t.regimen ? generateRegimen(a, profile.name) : sameFit(t.regimen.assessment, a) ? t.regimen : refitRegimen(t.regimen, a, a, profile.name);
       commitTrainer({ profile, regimen });
-      if (name?.trim() && !meRef.current.name) setMe({ name });
+      setMe({ ...(name?.trim() && !meRef.current.name ? { name } : {}), role: a.role, position: a.position });
       // Align Quick Setup with the user's usual space and kit.
       setSetup({ ...setupRef.current, space: a.space, equipment: a.equipment, minutes: a.minutes, focus: a.goals });
     },
     [commitTrainer, setSetup, setMe],
+  );
+
+  const fitProgram = useCallback(
+    (fit: Fit) => {
+      const t = trainerRef.current;
+      setSettings({ body: fit.body, me: readCard({ ...meRef.current, role: fit.role, position: roleInfo(fit.role)?.group ?? fit.position ?? meRef.current.position }) });
+      const latest = t.profile?.assessments[t.profile.assessments.length - 1];
+      if (t.regimen && latest) commitTrainer({ ...t, regimen: refitRegimen(t.regimen, latest, fit, t.profile?.name) });
+    },
+    [commitTrainer, setSettings],
   );
 
   const changeProgramLength = useCallback(
@@ -499,14 +512,14 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const value = useMemo<AppState>(
     () => ({
       ready, progress, setup, activePlan, settings, setSettings, setSetup, startPlan, clearPlan, toggleFavorite, completeChallenge, logSession, resetProgress,
-      trainer, saveAssessment, changeProgramLength, saveTests, resetTrainer, logFormCheck, dataVersion, exportData, importData,
+      trainer, saveAssessment, fitProgram, changeProgramLength, saveTests, resetTrainer, logFormCheck, dataVersion, exportData, importData,
       profiles, me, setMe, openProfile, addProfile, deleteProfile, linkAccount, resetSettings,
     }),
     // `painted` isn't in the value, but everything that draws with COLORS has to draw again when they change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [
       ready, progress, setup, activePlan, settings, setSettings, setSetup, startPlan, clearPlan, toggleFavorite, completeChallenge, logSession, resetProgress,
-      trainer, saveAssessment, changeProgramLength, saveTests, resetTrainer, logFormCheck, dataVersion, exportData, importData,
+      trainer, saveAssessment, fitProgram, changeProgramLength, saveTests, resetTrainer, logFormCheck, dataVersion, exportData, importData,
       profiles, me, setMe, openProfile, addProfile, deleteProfile, linkAccount, resetSettings, painted,
     ],
   );

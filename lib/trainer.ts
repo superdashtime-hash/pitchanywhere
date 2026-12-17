@@ -3,6 +3,7 @@ import { DRILL_MAP } from '@/data/drills';
 import { seededRandom, uid } from '@/lib/random';
 import { generateSession, fittingDrills, kitFor } from '@/lib/sessionGenerator';
 import { SKILLS } from '@/constants/options';
+import { bodySkills, frameOf, GENTLE_WEEKS, HIGH_IMPACT_CHECKS, loadOf, roleInfo, setupNote, tailorFor, type Fit } from '@/lib/tailor';
 import type { Assessment, Challenge, Difficulty, JuggleBand, Regimen, RegimenDay, SessionPlan, SkillId } from '@/lib/types';
 
 export const JUGGLE_LABEL: Record<JuggleBand, string> = { '0-5': '0–5', '6-20': '6–20', '21-50': '21–50', '50+': '50+' };
@@ -37,11 +38,12 @@ export function weaknesses(a: Assessment): SkillId[] {
   return out;
 }
 
-/** Ordered focus list: chosen goals, then weak spots, then position skills. */
+/** Ordered focus list: chosen goals, the position's main skill, weak spots, what suits the body, then the rest of the position's skills. */
 export function focusSkills(a: Assessment): SkillId[] {
   const seen = new Set<SkillId>();
   const out: SkillId[] = [];
-  for (const s of [...a.goals, ...weaknesses(a), ...POSITION_SKILLS[a.position]]) {
+  const [main, ...rest] = roleInfo(a.role)?.skills ?? [];
+  for (const s of [...a.goals, ...(main ? [main] : []), ...weaknesses(a), ...bodySkills(a), ...(main ? rest : POSITION_SKILLS[a.position])]) {
     if (!seen.has(s)) {
       seen.add(s);
       out.push(s);
@@ -57,7 +59,8 @@ export function pointersFor(a: Assessment, name?: string): string[] {
   const kit = kitFor(a.space, a.equipment);
   const lvl = levelName(levelScore(a));
   p.push(`${name ? `${name}, you’re` : 'You’re'} starting at ${lvl} level. Week 1 is about clean technique, so go slow and be precise before you go fast.`);
-  if (a.weakFoot <= 2) p.push('Your weak foot is your biggest opportunity. Every session includes weak-foot reps. Expect it to feel awkward for 2–3 weeks: that’s the learning happening.');
+  const weak = a.body?.foot === 'right' ? 'left' : a.body?.foot === 'left' ? 'right' : '';
+  if (a.weakFoot <= 2) p.push(`Your weak foot${weak ? `, the ${weak} one,` : ''} is your biggest opportunity. Every session includes weak-foot reps. Expect it to feel awkward for 2–3 weeks: that’s the learning happening.`);
   if (JUGGLE_RANK[a.juggles] <= 1) {
     const start = kit.soft
       ? 'Start with rolled-up socks: they fall slowly and give you time.'
@@ -68,12 +71,19 @@ export function pointersFor(a: Assessment, name?: string): string[] {
   }
   if (JUGGLE_RANK[a.juggles] >= 3) p.push(`With 50+ juggles your touch is strong. ${kit.soft ? 'Try juggling a tennis ball' : 'Try juggling with your weak foot only'} to sharpen it further.`);
   if (a.fitness === 'low') p.push('Your fitness will climb fast with short, frequent sessions. Rest fully between sets; quality beats exhaustion.');
-  if (a.position === 'attacker') p.push('Attackers win games in the box: finish every dribbling drill with a shot or a pass into a target.');
-  if (a.position === 'midfielder') {
+  const role = roleInfo(a.role);
+  if (role) p.push(role.pointer);
+  const frame = frameOf(a);
+  if (frame === 'tall') p.push('Long legs turn best from low hips. Bend your knees more than feels natural, and take one extra small step before you turn.');
+  if (frame === 'compact') p.push('Being close to the ground makes you quick to turn. Get your body between the ball and the defender before they can lean on you.');
+  if (loadOf(a) === 'gentle') p.push('Land quietly: knees soft, feet under your hips. If a joint hurts, skip the jumps that day and swap the drill.');
+  if (loadOf(a) === 'strength') p.push('Strength wins duels. Do the squats, lunges and planks slowly and with control, even on days you would rather play.');
+  if (!role && a.position === 'attacker') p.push('Attackers win games in the box: finish every dribbling drill with a shot or a pass into a target.');
+  if (!role && a.position === 'midfielder') {
     const cue = !kit.anyBall ? 'change of direction' : kit.wall ? 'wall pass' : 'touch';
     p.push(`Midfielders live by scanning. Look over your shoulder before every ${cue}, even when training alone.`);
   }
-  if (a.position === 'defender') p.push('Defending is footwork and patience. The camera stance check will tell you if you’re low and wide enough.');
+  if (!role && a.position === 'defender') p.push('Defending is footwork and patience. The camera stance check will tell you if you’re low and wide enough.');
   if (a.age === 'u12') p.push('Keep sessions fun and short. Stop when your technique gets sloppy, and always train with a grown-up nearby for the sprint drills.');
   if (a.age === '35plus') p.push('Warm up for 3–5 minutes before every session and build intensity gradually to protect hamstrings and calves.');
   if (a.daysPerWeek >= 5) p.push(`${a.daysPerWeek} days a week is a big commitment. Keep at least one easy day, and sleep counts as training.`);
@@ -93,7 +103,7 @@ function phaseOf(week: number, weeks: number): number {
 }
 
 function challengeFor(a: Assessment, week: number, weeks: number): Challenge {
-  const careful = a.age === 'u12' || a.age === '35plus';
+  const careful = a.age === 'u12' || a.age === '35plus' || (loadOf(a) === 'gentle' && week <= GENTLE_WEEKS);
   const lvl = levelAt(a, week);
   const phase = phaseOf(week, weeks);
   if (phase === 0) return lvl >= 7 ? 'balanced' : 'easy';
@@ -107,8 +117,9 @@ function maxDifficulty(a: Assessment, week: number): Difficulty {
 }
 
 /** Pick a camera exercise that suits the user's focus (balance/speed/defending), rotating weekly. */
-function cameraFor(focus: SkillId[], week: number): string {
-  const ranked = [...CAMERA_EXERCISES].sort((x, y) => y.skills.filter((s) => focus.includes(s)).length - x.skills.filter((s) => focus.includes(s)).length);
+function cameraFor(a: Assessment, focus: SkillId[], week: number): string {
+  const gentle = loadOf(a) === 'gentle' && week <= GENTLE_WEEKS;
+  const ranked = CAMERA_EXERCISES.filter((e) => !gentle || !HIGH_IMPACT_CHECKS.includes(e.id)).sort((x, y) => y.skills.filter((s) => focus.includes(s)).length - x.skills.filter((s) => focus.includes(s)).length);
   return ranked[(week - 1) % ranked.length].id;
 }
 
@@ -119,13 +130,16 @@ function cameraFor(focus: SkillId[], week: number): string {
 function buildDays(regimenId: string, a: Assessment, seed: number, weeks: number): RegimenDay[] {
   const rand = seededRandom(seed);
   const focus = focusSkills(a);
+  const own = roleInfo(a.role)?.skills;
   const days: RegimenDay[] = [];
   for (let week = 1; week <= weeks; week++) {
     for (let day = 1; day <= a.daysPerWeek; day++) {
       const i = (week - 1) * a.daysPerWeek + (day - 1);
       // Each day: one primary focus (rotating) plus a secondary.
       const primary = focus[i % focus.length];
-      const secondary = focus[(i + 1 + Math.floor(rand() * Math.max(1, focus.length - 1))) % focus.length];
+      let secondary = focus[(i + 1 + Math.floor(rand() * Math.max(1, focus.length - 1))) % focus.length];
+      // Every week has a day for the position, however many goals there are.
+      if (own && day === 2) secondary = own[(week - 1) % 3] === primary ? own[week % 3] : own[(week - 1) % 3];
       days.push({
         id: `${regimenId}-${week}-${day}`,
         week,
@@ -133,7 +147,7 @@ function buildDays(regimenId: string, a: Assessment, seed: number, weeks: number
         theme: WEEK_THEMES[phaseOf(week, weeks)],
         focus: [...new Set([primary, secondary])],
         challenge: challengeFor(a, week, weeks),
-        cameraExerciseId: day === 1 ? cameraFor(focus, week) : undefined,
+        cameraExerciseId: day === 1 ? cameraFor(a, focus, week) : undefined,
       });
     }
   }
@@ -155,8 +169,14 @@ export function planFor(r: Regimen, d: RegimenDay): SessionPlan {
     challenge: d.challenge,
     maxDifficulty: maxDifficulty(a, d.week),
     seed: (r.seed ?? r.createdAt) + i * 7919,
+    tailor: tailorFor(a, d.week, i),
   });
-  return { ...plan, title: `Week ${d.week} · Day ${d.day}: ${d.theme}`, regimenDayId: d.id };
+  const load = loadOf(a);
+  const blocks = plan.blocks.map((b) => {
+    const note = setupNote(b.drillId, a.body, load);
+    return note ? { ...b, note } : b;
+  });
+  return { ...plan, blocks, title: `Week ${d.week} · Day ${d.day}: ${d.theme}`, regimenDayId: d.id };
 }
 
 /** Builds a progressive program (4 weeks to 4 years) from an assessment. */
@@ -192,6 +212,27 @@ export function resizeRegimen(r: Regimen, weeks: number, latest: Assessment): Re
     return o && (o.completedAt || o.cameraDoneAt || o.plan) ? o : d;
   });
   return { ...r, weeks, seed, assessment, days, updatedAt: Date.now() };
+}
+
+/** Fit a program to a new position or body. Finished days stay finished; the workouts still to come change. */
+export function refitRegimen(r: Regimen, latest: Assessment, fit: Fit, name?: string): Regimen {
+  const { role: _role, body: _body, ...answers } = r.assessment ?? latest;
+  const assessment: Assessment = {
+    ...answers,
+    daysPerWeek: r.daysPerWeek,
+    weeks: r.weeks,
+    position: roleInfo(fit.role)?.group ?? fit.position ?? answers.position,
+    ...(fit.role ? { role: fit.role } : {}),
+    ...(fit.body ? { body: fit.body } : {}),
+  };
+  const seed = r.seed ?? r.createdAt;
+  const old = new Map(r.days.map((d) => [`${d.week}-${d.day}`, d]));
+  const days = buildDays(r.id, assessment, seed, r.weeks).map((d) => {
+    const o = old.get(`${d.week}-${d.day}`);
+    // Keeping the ids lets devices that sync match up the days.
+    return !o ? d : o.completedAt || o.cameraDoneAt ? o : { ...d, id: o.id };
+  });
+  return { ...r, seed, assessment, days, pointers: pointersFor(assessment, name), focusSkills: focusSkills(assessment), updatedAt: Date.now() };
 }
 
 export function nextDay(r: Regimen | null | undefined): RegimenDay | undefined {

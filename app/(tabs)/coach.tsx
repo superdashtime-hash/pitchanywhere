@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
 import { FadeIn } from '@/components/anim';
+import { MadeForYou } from '@/components/coach/MadeForYou';
 import { Quiz } from '@/components/coach/Quiz';
 import { ImprovementCard, TestRunner } from '@/components/coach/SkillTests';
 import { TabHeader } from '@/components/AccountButton';
@@ -18,6 +19,7 @@ import { useStartWorkout } from '@/hooks/useStartWorkout';
 import { useAuth } from '@/hooks/useAuth';
 import { checkStyle, testStatus, testsFor } from '@/lib/improvement';
 import { planSeconds } from '@/lib/sessionGenerator';
+import { whyDrill } from '@/lib/tailor';
 import { assessmentChanges, levelName, levelScore, minWeeks, nextDay, planFor, regimenProgress } from '@/lib/trainer';
 import type { Regimen, RegimenDay, SessionPlan } from '@/lib/types';
 
@@ -61,7 +63,7 @@ function CoachPage() {
       <Screen>
         {!profile && quiz === 'none' ? (
           <>
-            <TabHeader eyebrow="Personal coach" title="Your own trainer, anywhere" subtitle="Answer a few quick questions and get a program built around your level, your goals, your space and your schedule." />
+            <TabHeader eyebrow="Personal coach" title="Your own trainer, anywhere" subtitle="Answer a few quick questions and get a program built around your position, height, weight, level, goals, space and schedule." />
             {[
               ['clipboard', '4 weeks to 4 years: Foundations → Build → Push → Test'],
               ['videocam', 'Weekly camera form checks that count reps and give pointers'],
@@ -83,7 +85,7 @@ function CoachPage() {
           <Quiz
             retake={retake}
             programDone={!today}
-            initial={retake && latest ? { ...latest, weeks: regimen?.weeks ?? latest.weeks ?? 4 } : undefined}
+            initial={{ ...(retake && latest ? { ...latest, weeks: regimen?.weeks ?? latest.weeks ?? 4 } : {}), ...(me.position ? { position: me.position, role: me.role } : {}) }}
             initialName={me.name}
             body={settings.body}
             onBody={(body) => setSettings({ body })}
@@ -190,6 +192,8 @@ function CoachPage() {
       )}
 
       <ImprovementCard regimen={regimen} results={profile.tests} formChecks={progress.formChecks} onTest={() => setTesting(true)} />
+
+      {latest && <MadeForYou regimen={regimen} latest={latest} />}
 
       {/* Calendar */}
       <Card className="gap-2">
@@ -353,7 +357,10 @@ function DayCard({ regimen, day, isToday, onStart }: { regimen: Regimen; day: Re
         {plan.blocks.map((b, i) => (
           <Pressable key={i} onPress={() => router.push({ pathname: '/drill/[id]', params: { id: b.drillId } })} className="flex-row items-center gap-2">
             <Text className="w-5 text-xs font-black text-pitch">{i + 1}</Text>
-            <Text className="flex-1 text-sm text-slate-200">{DRILL_MAP[b.drillId]?.name}</Text>
+            <View className="flex-1 flex-row flex-wrap items-baseline gap-x-2">
+              <Text className="text-sm text-slate-200">{DRILL_MAP[b.drillId]?.name}</Text>
+              {whyDrill(b.drillId, plan.tailor) && <Text className="text-[11px] font-semibold text-sky-300">{whyDrill(b.drillId, plan.tailor)}</Text>}
+            </View>
             <Text className="text-[11px] text-ink-soft">
               {b.sets}×{b.workSeconds}s
             </Text>

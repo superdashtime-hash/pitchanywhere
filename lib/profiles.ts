@@ -1,5 +1,6 @@
 /** Several players can share one device. Each has their own progress, program, settings and videos. */
-import type { Position } from '@/lib/types';
+import { readRole, roleInfo } from '@/lib/tailor';
+import type { Position, Role } from '@/lib/types';
 
 /** How a player shows up in the app. */
 export interface PlayerCard {
@@ -9,6 +10,8 @@ export interface PlayerCard {
   /** Shirt number. */
   number?: number;
   position?: Position;
+  /** Preferred position. */
+  role?: Role;
   team?: string;
 }
 
@@ -30,6 +33,7 @@ export const MAX_PROFILES = 8;
 
 export const AVATARS = ['⚽', '🦁', '🐯', '🦊', '🐺', '🦅', '🐉', '🦈', '🐼', '🐸', '🦄', '🐙', '👑', '⚡', '🔥', '🚀', '🌟', '🧤', '👟', '🤖'];
 export const AVATAR_COLORS = ['#10B981', '#38BDF8', '#6366F1', '#A78BFA', '#F472B6', '#F43F5E', '#F59E0B', '#64748B'];
+/** The broad groups, which is all that players saved before there were exact positions have. */
 export const POSITIONS: { id: Position; label: string }[] = [
   { id: 'attacker', label: 'Attacker' },
   { id: 'midfielder', label: 'Midfielder' },
@@ -45,13 +49,15 @@ export function readCard(raw: unknown): PlayerCard {
   const x = (typeof raw === 'object' && raw !== null ? raw : {}) as Partial<Record<keyof PlayerCard, unknown>>;
   const text = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
   const team = text(x.team, TEAM_MAX);
-  const position = POSITIONS.find((p) => p.id === x.position)?.id;
+  const role = readRole(x.role);
+  const position = roleInfo(role)?.group ?? POSITIONS.find((p) => p.id === x.position)?.id;
   return {
     name: text(x.name, NAME_MAX),
     avatar: AVATARS.find((a) => a === x.avatar) ?? EMPTY_CARD.avatar,
     color: AVATAR_COLORS.find((c) => c === x.color) ?? EMPTY_CARD.color,
     ...(typeof x.number === 'number' && Number.isInteger(x.number) && x.number >= 0 && x.number <= 99 ? { number: x.number } : {}),
     ...(position ? { position } : {}),
+    ...(role ? { role } : {}),
     ...(team ? { team } : {}),
   };
 }

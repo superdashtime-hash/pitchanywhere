@@ -5,7 +5,9 @@ import { Choice } from '@/components/controls';
 import { Ionicons } from '@/components/Icon';
 import { Button, Card } from '@/components/ui';
 import { COLORS } from '@/constants/options';
-import { AVATAR_COLORS, AVATARS, NAME_MAX, POSITIONS, readCard, TEAM_MAX, type PlayerCard } from '@/lib/profiles';
+import { AVATAR_COLORS, AVATARS, NAME_MAX, readCard, TEAM_MAX, type PlayerCard } from '@/lib/profiles';
+import { ROLES } from '@/lib/tailor';
+import type { Role } from '@/lib/types';
 
 import { Avatar } from './Avatar';
 
@@ -53,7 +55,12 @@ export function CardEditor({ initial, needsName, saveLabel, onSave, onCancel }: 
           <TextInput value={me.team ?? ''} onChangeText={(team) => set({ team })} maxLength={TEAM_MAX} autoCorrect={false} accessibilityLabel="Team" placeholder="Your club or favourite" placeholderTextColor={COLORS.soft} className={input} />
         </View>
       </View>
-      <Choice title="Position" value={me.position ?? ''} options={POSITIONS.map((p) => [p.id, p.label])} onPick={(position) => set({ position })} />
+      <Choice<Role | 'unsure'>
+        title="Preferred position"
+        value={me.role ?? (me.position === 'unsure' ? 'unsure' : '')}
+        options={[...ROLES.map((r) => [r.id, r.label] as [Role, string]), ['unsure', 'Not sure']]}
+        onPick={(id) => (id === 'unsure' ? set({ role: undefined, position: 'unsure' }) : set({ role: id }))}
+      />
       <View className="flex-row gap-2">
         <Button className="flex-1" label="Cancel" variant="secondary" onPress={onCancel} />
         <Button className="flex-1" label={saveLabel} icon="checkmark" disabled={needsName && !me.name.trim()} onPress={() => onSave(readCard({ ...me, number: number === '' ? undefined : Number(number) }))} />

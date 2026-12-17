@@ -3,6 +3,7 @@ import { DRILL_MAP } from '@/data/drills';
 import type { WorkoutSnapshot } from '@/hooks/useWorkout';
 import type { FrameResult } from '@/lib/pose/analyzers';
 import { followsBall, trackingFor } from '@/lib/pose/workout';
+import { setupTip } from '@/lib/sessionGenerator';
 import type { SessionLog, SessionPlan } from '@/lib/types';
 
 import { ballStats } from './ball';
@@ -44,8 +45,8 @@ export function workoutView(plan: SessionPlan, s: WorkoutSnapshot, camera: { key
   const fix = frame?.cue && frame.cue.kind !== 'good' ? frame.cue.text : undefined;
   const cue =
     fix ??
-    coming?.substitutionTip ??
-    (s.phase === 'ready' || s.phase === 'prep' ? drill.substitutionTip : s.phase === 'rest' ? drill.cues[(s.setIdx + 1) % drill.cues.length] : drill.cues[s.setIdx % drill.cues.length]);
+    (coming && setupTip(coming, next)) ??
+    (s.phase === 'ready' || s.phase === 'prep' ? setupTip(drill, block) : s.phase === 'rest' ? drill.cues[(s.setIdx + 1) % drill.cues.length] : drill.cues[s.setIdx % drill.cues.length]);
 
   let big: CastStat | undefined;
   if (working && frame && !countsReps && followsBall(kind)) big = { value: String(frame.ball?.touches ?? 0), label: 'touches' };
