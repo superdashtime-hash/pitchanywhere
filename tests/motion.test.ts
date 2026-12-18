@@ -232,6 +232,11 @@ test('recording: plays at every speed, goes to any moment and survives JSON', ()
   rec.push(new MotionFrame()); // Time can't run backwards.
   rec.stop();
   assert.equal(rec.frames, n);
+  assert.equal(rec.seen, n);
+  const empty = new MotionRecorder();
+  empty.start();
+  empty.push(new MotionFrame());
+  assert.deepEqual([empty.frames, empty.seen], [1, 0], 'nobody was there');
   assert.ok(n > 120 && Math.abs(rec.duration - 4170) < 60, `${rec.duration}`);
 
   for (const speed of [0.25, 0.5, 1] as const) {

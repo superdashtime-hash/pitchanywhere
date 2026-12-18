@@ -34,6 +34,8 @@ export class MotionRecorder {
   private data = new Float32Array(STRIDE * 60 * 10);
   private count = 0;
   private from = 0;
+  /** Frames with a player in them. */
+  seen = 0;
   recording = false;
 
   playing = false;
@@ -56,6 +58,7 @@ export class MotionRecorder {
 
   start() {
     this.count = 0;
+    this.seen = 0;
     this.position = 0;
     this.playing = false;
     this.recording = true;
@@ -69,6 +72,7 @@ export class MotionRecorder {
   clear() {
     this.stop();
     this.count = 0;
+    this.seen = 0;
     this.playing = false;
   }
 
@@ -95,6 +99,7 @@ export class MotionRecorder {
     d.set(f.state, o + STATE_AT);
     d.set(f.ball, o + BALL_AT);
     this.count++;
+    if (f.tracked) this.seen++;
   }
 
   play() {

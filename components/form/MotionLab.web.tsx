@@ -110,7 +110,7 @@ export function MotionLab({ body, inApp, onClose }: Props) {
     goAt.current = 0;
     setCountdown(0);
     setRecording(false);
-    if (s.recorder.frames < 5) {
+    if (s.recorder.seen < 5) {
       s.recorder.clear();
       return setNote('Nothing was recorded: I couldn’t see anybody.');
     }
