@@ -121,6 +121,8 @@ export class OrbitCamera {
 
   /** Follows the player. `dt` in seconds; 0 jumps there. */
   follow(x: number, y: number, z: number, dt: number) {
+    // One bad number would stick and leave the view empty for good.
+    if (!Number.isFinite(x + y + z)) return;
     const k = dt > 0 ? 1 - Math.exp(-dt / 0.35) : 1;
     this.target[0] += (x - this.target[0]) * k;
     this.target[1] += (y - this.target[1]) * k;

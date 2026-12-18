@@ -6,6 +6,7 @@ import { J, typicalLengths } from '@/lib/form/body';
 import { boneDepth, euroAlpha, MotionFilter, OneEuro } from '@/lib/motion/MotionFilter';
 import { MotionRecorder } from '@/lib/motion/MotionRecorder';
 import { BONE, BONES, buildMesh, CORNER, cornerAt, Rig, rotate } from '@/lib/motion/rig';
+import { OrbitCamera } from '@/lib/motion/Scene3DRenderer';
 import { HELD, JOINT_NAMES, JOINTS, LIMBS, LOST, MotionFrame, PoseSample, ROOT, SEEN, toScene } from '@/lib/motion/skeleton';
 import type { RawFrame, Vec } from '@/lib/form/clip';
 import { L } from '@/lib/pose/geometry';
@@ -271,6 +272,34 @@ test('recording: plays at every speed, goes to any moment and survives JSON', ()
   a.sure.forEach((v, i) => assert.ok(Math.abs(v - b.sure[i]) < 0.006));
   for (const bad of [null, {}, [], { format: 'x' }, { ...rec.toJSON(), frames: [{ t: 0, on: 1, p: [1], r: [], c: [], s: [], b: null }] }]) assert.throws(() => MotionRecorder.fromJSON(bad), /isn’t a PitchAnywhere/);
   assert.ok(rec.topFootSpeed() > 2 && rec.topFootSpeed() < 8, `${rec.topFootSpeed()}`);
+});
+
+test('replay: a slow phone’s recording shows the body all the way through', () => {
+  const rec = new MotionRecorder(180);
+  rec.start();
+  let n = 0;
+  live(film(4, kick).filter((_, i) => i % 15 === 0), (_, f) => {
+    rec.push(f);
+    n++;
+  });
+  rec.stop();
+  assert.ok(n < 14, 'about two pictures a second');
+  const f = new MotionFrame();
+  for (let t = -5; t <= rec.duration; t += 20) {
+    rec.at(t, f);
+    assert.ok(f.tracked, `gone at ${t}`);
+    assert.ok(f.joints.every(Number.isFinite));
+  }
+});
+
+test('the view recovers from a bad position', () => {
+  const c = new OrbitCamera();
+  c.follow(NaN, 0.9, 0, 0);
+  c.follow(1, 0.9, 2, 0);
+  c.update(-0.001, 1);
+  c.update(0.016, 1);
+  assert.deepEqual([...c.target].map((v) => Math.round(v * 10) / 10), [1, 0.9, 2]);
+  assert.ok(c.view.every(Number.isFinite));
 });
 
 const pointAlong = (rig: Rig, b: number) => {

@@ -110,7 +110,7 @@ export function MotionLab({ body, inApp, onClose }: Props) {
     goAt.current = 0;
     setCountdown(0);
     setRecording(false);
-    if (s.recorder.seen < 5) {
+    if (s.recorder.seen < 2) {
       s.recorder.clear();
       return setNote('Nothing was recorded: I couldn’t see anybody.');
     }
@@ -175,7 +175,7 @@ export function MotionLab({ body, inApp, onClose }: Props) {
     let settled = false;
     const loop = (now: number) => {
       raf = requestAnimationFrame(loop);
-      const dt = Math.min(0.1, (now - last) / 1000);
+      const dt = Math.max(0, Math.min(0.1, (now - last) / 1000));
       last = now;
       const l = look.current;
       const rec = stages.current!.recorder;

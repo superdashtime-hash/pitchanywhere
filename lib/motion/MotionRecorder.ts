@@ -14,6 +14,8 @@ const BALL_AT = STATE_AT + JOINTS;
 const STRIDE = BALL_AT + 3;
 
 export const MAX_MS = 120_000;
+/** A slow phone may see only a picture or two a second. Up to this long the body moves on from one to the next, ms. */
+const BRIDGE_MS = 2000;
 export const SPEEDS = [0.25, 0.5, 1] as const;
 export type Speed = (typeof SPEEDS)[number];
 
@@ -149,10 +151,9 @@ export class MotionRecorder {
     const a = i * STRIDE;
     const b = Math.min(this.count - 1, i + 1) * STRIDE;
     const gap = d[b] - d[a];
-    // Nothing is drawn between two frames that are far apart: the player wasn't there.
-    const u = gap > 0 && gap < 400 && d[a + 1] && d[b + 1] ? Math.max(0, Math.min(1, (ms - d[a]) / gap)) : 0;
+    const u = gap > 0 && gap < BRIDGE_MS && d[a + 1] && d[b + 1] ? Math.max(0, Math.min(1, (ms - d[a]) / gap)) : 0;
     out.t = ms;
-    out.tracked = d[a + 1] > 0 && ms - d[a] < 400;
+    out.tracked = d[a + 1] > 0 && ms - d[a] < BRIDGE_MS;
     for (let k = 0; k < JOINTS * 3; k++) {
       out.joints[k] = d[a + JOINTS_AT + k] + (d[b + JOINTS_AT + k] - d[a + JOINTS_AT + k]) * u;
       out.raw[k] = d[a + RAW_AT + k] + (d[b + RAW_AT + k] - d[a + RAW_AT + k]) * u;

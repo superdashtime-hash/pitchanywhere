@@ -57,9 +57,9 @@ export function FormViewer({ clip, look, trail, moments }: FormViewerProps) {
     let first = true;
     /** The body between two frames, and the path its feet took to get there. */
     const pose = (at: number) => {
-      const a = Math.floor(at);
+      const a = Math.max(0, Math.min(clip.n - 1, Math.floor(at)));
       const b = Math.min(clip.n - 1, a + 1);
-      const u = at - a;
+      const u = Math.max(0, Math.min(1, at - a));
       const blend = (list: Float32Array, size: number, k: number) => list[a * size + k] + (list[b * size + k] - list[a * size + k]) * u;
       for (let k = 0; k < posed.length; k++) posed[k] = blend(clip.joints, posed.length, k);
       view.setJoints(posed);
@@ -86,7 +86,8 @@ export function FormViewer({ clip, look, trail, moments }: FormViewerProps) {
     let lastUi = 0;
     const loop = (now: number) => {
       raf = requestAnimationFrame(loop);
-      const dt = Math.min(0.1, (now - last) / 1000);
+      // The first picture can carry a time from just before `last` was read.
+      const dt = Math.max(0, Math.min(0.1, (now - last) / 1000));
       last = now;
       if (run.current.playing) {
         at.current += dt * clip.fps * run.current.speed;
