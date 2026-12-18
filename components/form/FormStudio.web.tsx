@@ -20,12 +20,13 @@ import { listVideos, saveModel, storageProblem, watchVideos } from '@/lib/video/
 
 import { BodyForm } from './BodyForm';
 import { FormRecorder } from './FormRecorder';
+import { MotionLab } from './MotionLab';
 import { Line, scoreColor } from './ModelResult';
 import { useStudioHost } from './studioHost';
 
 const BUILD_TEXT: Record<BodyProfile['build'], string> = { slim: 'slim', average: 'average build', athletic: 'muscular', broad: 'stocky' };
 
-type Stage = { at: 'pick' } | { at: 'body'; then?: MoveId } | { at: 'record'; move: Move; foot?: 'left' | 'right'; n: number } | { at: 'view'; info: VideoInfo; made?: Recording };
+type Stage = { at: 'pick' } | { at: 'live' } | { at: 'body'; then?: MoveId } | { at: 'record'; move: Move; foot?: 'left' | 'right'; n: number } | { at: 'view'; info: VideoInfo; made?: Recording };
 
 /** Record a movement, turn it into a 3D model of yourself and get it critiqued. */
 export function FormStudio() {
@@ -57,6 +58,14 @@ export function FormStudio() {
       setStage((s) => ({ at: 'record', move, foot, n: s.at === 'record' ? s.n + 1 : 0 }));
     }, true);
   const back = () => (stage.at !== 'pick' ? setStage({ at: 'pick' }) : host.close());
+
+  if (stage.at === 'live')
+    return (
+      <SafeAreaView edges={['top', 'bottom']} className="flex-1 bg-black">
+        <Stack.Screen options={{ title: 'Live 3D', headerShown: false }} />
+        <MotionLab body={body} inApp={embed} onClose={() => setStage({ at: 'pick' })} />
+      </SafeAreaView>
+    );
 
   if (stage.at === 'record' && body)
     return (
@@ -173,6 +182,14 @@ export function FormStudio() {
               <Button label="Fill it in" icon="body" onPress={() => setStage({ at: 'body', then: 'strike' })} />
             </Card>
           )}
+          <Pressable accessibilityRole="button" onPress={() => setStage({ at: 'live' })} className="flex-row items-center gap-3 rounded-2xl border border-pitch bg-pitch/10 p-4 active:opacity-80">
+            <Ionicons name="cube" size={30} color={COLORS.pitch} />
+            <View className="flex-1">
+              <Text className="text-base font-bold text-white">Live 3D</Text>
+              <Text className="text-xs leading-4 text-slate-200">Watch your 3D model move with you, from the camera or a video. Record it and replay it slowly from any side.</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={COLORS.pitch} />
+          </Pressable>
           <View className="gap-2">
             <SectionTitle>Pick a movement</SectionTitle>
             {MOVES.map((m) => (

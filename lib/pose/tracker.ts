@@ -91,6 +91,9 @@ async function poseMaker(numPoses: number) {
 /** For studying a recording afterwards: the most accurate model, looking for two people so a passer-by can be told apart. Close it when done. */
 export const createStudyLandmarker = async (model: 'heavy' | 'full') => (await poseMaker(2))(model);
 
+/** One player, as they move. `full` is quick enough for most phones, `heavy` is the most accurate. Close it when done. */
+export const createPoseModel = async (model: 'heavy' | 'full') => (await poseMaker(1))(model);
+
 async function create(): Promise<Landmarker> {
   const make = await poseMaker(1);
 
@@ -189,21 +192,23 @@ function getLandmarker(): Promise<Landmarker> {
   return landmarkerPromise;
 }
 
+/** Opens the chosen camera, or any that faces the right way when that one isn't there anymore. */
+export async function openCamera(settings: CameraSettings): Promise<MediaStream> {
+  const open = (s: CameraSettings) => navigator.mediaDevices.getUserMedia({ video: videoConstraints(s), audio: false });
+  return open(settings).catch((e) => {
+    if (settings.deviceId && /NotFound|Overconstrained/i.test((e as Error)?.name)) return open({ ...settings, deviceId: '' });
+    throw e;
+  });
+}
+
 /** Open the chosen camera and load the model. `onStream` runs as soon as the camera is on, so callers can always turn it off. */
 export async function openTracker(settings: CameraSettings, onStream: (s: MediaStream) => void): Promise<{ stream: MediaStream; landmarker: Landmarker }> {
   if (!navigator.mediaDevices?.getUserMedia) throw new Error('This browser has no camera access. Try Chrome, Safari or Edge over https.');
-  const open = (s: CameraSettings) => navigator.mediaDevices.getUserMedia({ video: videoConstraints(s), audio: false });
   const [stream, landmarker] = await Promise.all([
-    open(settings)
-      .catch((e) => {
-        // The exact camera may be unplugged: use any that faces the right way.
-        if (settings.deviceId && /NotFound|Overconstrained/i.test((e as Error)?.name)) return open({ ...settings, deviceId: '' });
-        throw e;
-      })
-      .then((s) => {
-        onStream(s);
-        return s;
-      }),
+    openCamera(settings).then((s) => {
+      onStream(s);
+      return s;
+    }),
     getLandmarker(),
   ]);
   return { stream, landmarker };

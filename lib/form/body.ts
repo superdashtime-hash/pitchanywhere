@@ -79,9 +79,17 @@ export function fitLengths(poses: Landmark[][], heightM: number): { lengths: Bon
   const typical = typicalLengths(heightM);
   if (poses.length < 5) return { lengths: typical, scale: heightM / 1.72 };
   const all = poses.map(lengthsIn);
-  const keys = Object.keys(typical) as (keyof BoneLengths)[];
   // Depth is usually underestimated, so the true length is a little above the middle of what was seen.
-  const seen = Object.fromEntries(keys.map((k) => [k, all.map((a) => a[k]).sort((a, b) => a - b)[Math.floor(all.length * 0.6)]])) as unknown as BoneLengths;
+  const seen = Object.fromEntries(BONE_KEYS.map((k) => [k, all.map((a) => a[k]).sort((a, b) => a - b)[Math.floor(all.length * 0.6)]])) as unknown as BoneLengths;
+  return settleLengths(seen, heightM);
+}
+
+export const BONE_KEYS = Object.keys(SHARE) as (keyof BoneLengths)[];
+
+/** From the lengths a camera measured to this player's: in real metres, and never unlike a person. */
+export function settleLengths(seen: BoneLengths, heightM: number): { lengths: BoneLengths; scale: number } {
+  const typical = typicalLengths(heightM);
+  const keys = BONE_KEYS;
   const scale = Math.max(0.5, Math.min(1.6, ((1 - REST) * heightM) / stack(seen)));
   const lengths = { ...typical };
   for (const k of keys) {

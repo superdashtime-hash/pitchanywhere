@@ -9,6 +9,7 @@
  */
 import { ballPath } from '@/lib/form/ballPath';
 import { fitLengths, FROM_LANDMARK, J, JOINT_COUNT, type BoneLengths } from '@/lib/form/body';
+import { boneDepth, focalOf } from '@/lib/motion/MotionFilter';
 import { L, type Landmark } from '@/lib/pose/geometry';
 import type { BodyProfile } from '@/lib/types';
 
@@ -355,9 +356,6 @@ export interface BuildOptions {
   ballRadius?: number | null;
 }
 
-/** A phone camera sees about 68° along the long side of its picture. Returns how far, in picture heights, the eye is from the picture. */
-export const focalOf = (aspect: number) => Math.max(aspect, 1) / 2 / Math.tan((34 * Math.PI) / 180);
-
 /** Null when the player wasn't seen for long enough to build anything. */
 export function buildClip(raw: RawFrame[], { aspect, body, standUntil = -Infinity, ballRadius }: BuildOptions): Clip | null {
   const frames = untangle(raw, aspect);
@@ -405,8 +403,9 @@ export function buildClip(raw: RawFrame[], { aspect, body, standUntil = -Infinit
     return { ix: run('image', 'x', 0.004), iy: run('image', 'y', 0.004), wx: run('world', 'x', 0.012), wy: run('world', 'y', 0.012), wz: run('world', 'z', 0.02) };
   });
 
-  /** Direction from one joint to another at frame f, `len` metres long. */
-  const bone = (f: number, len: number, w: Vec, picture: [number, number] | null): Vec => {
+  /** Direction from one joint to another, `len` metres long. Frames come in order; `slot` remembers how deep this bone was in the last one. */
+  const before: number[] = [];
+  const bone = (slot: number, len: number, w: Vec, picture: [number, number] | null): Vec => {
     const guess = times(w, scale);
     if (!picture) return times(unit(guess), len);
     // Up, down and sideways come from the picture, where the camera is exact. What's missing from the
@@ -414,14 +413,14 @@ export function buildClip(raw: RawFrame[], { aspect, body, standUntil = -Infinit
     let x = (guess[0] + picture[0]) / 2;
     let y = (guess[1] + picture[1]) / 2;
     const flat = Math.hypot(x, y);
-    const deep = Math.sqrt(Math.max(0, len * len - flat * flat));
-    const agree = Math.min(1, Math.abs(guess[2]) / (0.25 * len)); // Near zero the direction is a coin toss.
-    const z = guess[2] * (1 - 0.5 * agree) + Math.sign(guess[2]) * deep * 0.5 * agree;
+    const z = boneDepth(flat, len, guess[2], before[slot] ?? 0);
     if (flat > len) {
       x *= len / flat;
       y *= len / flat;
     }
-    return times(unit([x, y, z]), len);
+    const out = times(unit([x, y, z]), len);
+    before[slot] = out[2];
+    return out;
   };
 
   const pose = (f: number): Vec[] => {
@@ -429,21 +428,21 @@ export function buildClip(raw: RawFrame[], { aspect, body, standUntil = -Infinit
     const P = (j: number): [number, number] => [(curves[j].ix[f] * aspect) / metre[f], -curves[j].iy[f] / metre[f]];
     const way = (a: number, b: number): [number, number] => [P(b)[0] - P(a)[0], P(b)[1] - P(a)[1]];
     const p: Vec[] = Array.from({ length: JOINT_COUNT }, () => [0, 0, 0]);
-    const hipAcross = bone(f, lengths.hips, take(W(J.lHip), W(J.rHip)), way(J.rHip, J.lHip));
+    const hipAcross = bone(J.lHip, lengths.hips, take(W(J.lHip), W(J.rHip)), way(J.rHip, J.lHip));
     p[J.lHip] = times(hipAcross, 0.5);
     p[J.rHip] = times(hipAcross, -0.5);
     const mid2 = (a: [number, number], b: [number, number]): [number, number] => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     const hipP = mid2(P(J.lHip), P(J.rHip));
     const topP = mid2(P(J.lShoulder), P(J.rShoulder));
-    const top = bone(f, lengths.trunk, take(halfway(W(J.lShoulder), W(J.rShoulder)), halfway(W(J.lHip), W(J.rHip))), [topP[0] - hipP[0], topP[1] - hipP[1]]);
-    const across = bone(f, lengths.shoulders, take(W(J.lShoulder), W(J.rShoulder)), way(J.rShoulder, J.lShoulder));
+    const top = bone(J.rHip, lengths.trunk, take(halfway(W(J.lShoulder), W(J.rShoulder)), halfway(W(J.lHip), W(J.rHip))), [topP[0] - hipP[0], topP[1] - hipP[1]]);
+    const across = bone(J.lShoulder, lengths.shoulders, take(W(J.lShoulder), W(J.rShoulder)), way(J.rShoulder, J.lShoulder));
     p[J.lShoulder] = add(top, times(across, 0.5));
     p[J.rShoulder] = add(top, times(across, -0.5));
-    p[J.head] = add(top, bone(f, lengths.neck, take(W(J.head), halfway(W(J.lShoulder), W(J.rShoulder))), [P(J.head)[0] - topP[0], P(J.head)[1] - topP[1]]));
+    p[J.head] = add(top, bone(J.head, lengths.neck, take(W(J.head), halfway(W(J.lShoulder), W(J.rShoulder))), [P(J.head)[0] - topP[0], P(J.head)[1] - topP[1]]));
     for (const [j, parent, key] of TREE) {
       // Feet are too small in the picture for the length trick.
       const foot = key === 'heel' || key === 'toe';
-      p[j] = add(p[parent], bone(f, lengths[key], take(W(j), W(parent)), foot ? null : way(parent, j)));
+      p[j] = add(p[parent], bone(j, lengths[key], take(W(j), W(parent)), foot ? null : way(parent, j)));
     }
     return p;
   };

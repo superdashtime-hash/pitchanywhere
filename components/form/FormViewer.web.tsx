@@ -3,8 +3,9 @@ import { Pressable, Text, useWindowDimensions, View } from 'react-native';
 
 import { Ionicons } from '@/components/Icon';
 import { COLORS } from '@/constants/options';
-import { Body } from '@/lib/form/critique';
-import { BodyView, type Eye } from '@/lib/form/render';
+import { JOINT_COUNT } from '@/lib/form/body';
+import { Rig } from '@/lib/motion/rig';
+import { facing, OrbitCamera, Scene3DRenderer } from '@/lib/motion/Scene3DRenderer';
 
 import type { FormViewerProps } from './FormViewer';
 
@@ -13,7 +14,7 @@ const VIEWS = ['front', 'side', 'back', 'top'] as const;
 type Angle = (typeof VIEWS)[number];
 const VIEW_LABEL: Record<Angle, string> = { front: 'Front', side: 'Side', back: 'Back', top: 'Top' };
 
-/** The recording in 3D: drag to turn it, pinch or scroll to zoom, play it slowly or step through it. */
+/** The recording in 3D: drag to turn it, pinch or scroll to zoom, two fingers to move along, play it slowly or step through it. */
 export function FormViewer({ clip, look, trail, moments }: FormViewerProps) {
   const canvas = useRef<HTMLCanvasElement | null>(null);
   const [error, setError] = useState('');
@@ -25,20 +26,16 @@ export function FormViewer({ clip, look, trail, moments }: FormViewerProps) {
   const at = useRef(0);
   const run = useRef({ playing, speed });
   run.current = { playing, speed };
-  const eye = useRef<Eye>({ yaw: 0.5, pitch: 0.14, far: 3.6 });
-  const target = useRef<Eye>({ ...eye.current });
+  const camera = useRef<OrbitCamera>(null);
+  camera.current ??= new OrbitCamera(0.5);
   const marks = useRef<{ joints: number[]; good: boolean }>({ joints: [], good: true });
   const trailRef = useRef(trail);
   trailRef.current = trail;
 
   const turn = (angle: Angle) => {
-    const fwd = new Body(clip).facing(Math.round(at.current));
-    const front = Math.atan2(fwd[0], fwd[2]);
+    const front = facing(clip.joints, Math.round(at.current) * JOINT_COUNT * 3);
     const yaw = { front, side: front + Math.PI / 2, back: front + Math.PI, top: front }[angle];
-    // The short way round.
-    const now = eye.current.yaw;
-    const delta = ((yaw - now + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
-    target.current = { ...target.current, yaw: now + delta, pitch: angle === 'top' ? 1.35 : 0.1 };
+    camera.current!.lookFrom(yaw, angle === 'top' ? 1.35 : 0.1);
   };
   const goTo = (frame: number) => {
     at.current = Math.max(0, Math.min(clip.n - 1, frame));
@@ -48,13 +45,42 @@ export function FormViewer({ clip, look, trail, moments }: FormViewerProps) {
 
   useEffect(() => {
     const el = canvas.current!;
-    let view: BodyView;
+    const rig = new Rig(clip.body, clip.lengths, clip.ballR);
+    let view: Scene3DRenderer;
     try {
-      view = new BodyView(el, clip);
+      view = new Scene3DRenderer(el, rig, camera.current!);
     } catch (e) {
       setError((e as Error).message);
       return;
     }
+    const posed = new Float32Array(JOINT_COUNT * 3);
+    let first = true;
+    /** The body between two frames, and the path its feet took to get there. */
+    const pose = (at: number) => {
+      const a = Math.floor(at);
+      const b = Math.min(clip.n - 1, a + 1);
+      const u = at - a;
+      const blend = (list: Float32Array, size: number, k: number) => list[a * size + k] + (list[b * size + k] - list[a * size + k]) * u;
+      for (let k = 0; k < posed.length; k++) posed[k] = blend(clip.joints, posed.length, k);
+      view.setJoints(posed);
+      const ball = clip.ball;
+      if (!ball) view.setBall(NaN, 0, 0);
+      else {
+        const near = u < 0.5 ? a : b;
+        const both = !Number.isNaN(blend(ball, 3, 0));
+        const c = (k: number) => (both ? blend(ball, 3, k) : ball[near * 3 + k]);
+        view.setBall(c(0), c(1), c(2));
+      }
+      const start = Math.max(0, a - Math.round(clip.fps * 0.5));
+      trailRef.current.slice(0, 2).forEach((j, i) => {
+        view.clearTrail(i);
+        for (let f = start; f <= a; f++) {
+          const o = (f * JOINT_COUNT + j) * 3;
+          view.addTrail(i, clip.joints[o], clip.joints[o + 1], clip.joints[o + 2]);
+        }
+        view.addTrail(i, posed[j * 3], posed[j * 3 + 1], posed[j * 3 + 2]);
+      });
+    };
     let raf = 0;
     let last = performance.now();
     let lastUi = 0;
@@ -70,56 +96,22 @@ export function FormViewer({ clip, look, trail, moments }: FormViewerProps) {
           setShown(Math.round(at.current));
         }
       }
-      const k = 1 - Math.exp(-dt * 10);
-      for (const key of ['yaw', 'pitch', 'far'] as const) eye.current[key] += (target.current[key] - eye.current[key]) * k;
-      view.draw(at.current, eye.current, { glow: marks.current.joints, good: marks.current.good, trail: trailRef.current });
+      pose(at.current);
+      const { joints, good } = marks.current;
+      view.glow.fill(0);
+      view.glowGood = good;
+      for (let i = 0; i < Math.min(6, joints.length); i++) {
+        for (let c = 0; c < 3; c++) view.glow[i * 4 + c] = posed[joints[i] * 3 + c];
+        view.glow[i * 4 + 3] = 1;
+      }
+      view.follow(first ? 0 : dt, clip.body.heightCm / 100);
+      first = false;
+      view.draw(dt);
     };
     raf = requestAnimationFrame(loop);
-
-    // One finger turns, two zoom.
-    const fingers = new Map<number, { x: number; y: number }>();
-    const spread = () => {
-      const [a, b] = [...fingers.values()];
-      return Math.hypot(a.x - b.x, a.y - b.y);
-    };
-    const down = (e: PointerEvent) => {
-      fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      el.setPointerCapture(e.pointerId);
-    };
-    const move = (e: PointerEvent) => {
-      const f = fingers.get(e.pointerId);
-      if (!f) return;
-      const t = target.current;
-      if (fingers.size === 1) {
-        t.yaw -= (e.clientX - f.x) * 0.009;
-        t.pitch = Math.max(-0.05, Math.min(1.45, t.pitch + (e.clientY - f.y) * 0.006));
-        fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      } else {
-        const before = spread();
-        fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-        zoom(before / Math.max(1, spread()));
-      }
-    };
-    const up = (e: PointerEvent) => fingers.delete(e.pointerId);
-    const zoom = (by: number) => {
-      target.current.far = Math.max(1.6, Math.min(8, target.current.far * by));
-    };
-    const wheel = (e: WheelEvent) => {
-      e.preventDefault();
-      zoom(Math.exp(e.deltaY * 0.001));
-    };
-    el.addEventListener('pointerdown', down);
-    el.addEventListener('pointermove', move);
-    el.addEventListener('pointerup', up);
-    el.addEventListener('pointercancel', up);
-    el.addEventListener('wheel', wheel, { passive: false });
     return () => {
       cancelAnimationFrame(raf);
-      el.removeEventListener('pointerdown', down);
-      el.removeEventListener('pointermove', move);
-      el.removeEventListener('pointerup', up);
-      el.removeEventListener('pointercancel', up);
-      el.removeEventListener('wheel', wheel);
+      view.dispose();
     };
   }, [clip]);
 
